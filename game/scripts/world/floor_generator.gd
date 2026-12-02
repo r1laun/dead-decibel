@@ -116,6 +116,8 @@ static func _add_static_box(parent: Node3D, size: Vector3, pos: Vector3, mat: Ma
 	bm.size = size
 	mi.mesh = bm
 	mi.material_override = mat
+	mi.set_meta("batch_box", true)
+	mi.set_meta("box_size", size)
 	sb.add_child(mi)
 
 	parent.add_child(sb)
@@ -141,8 +143,118 @@ static func _add_visual_box(parent: Node3D, size: Vector3, pos: Vector3, mat: Ma
 	mi.mesh = bm
 	mi.position = pos
 	mi.material_override = mat
+	mi.set_meta("batch_box", true)
+	mi.set_meta("box_size", size)
 	parent.add_child(mi)
 	return mi
+
+
+static func _collect_batch_boxes(node: Node, rel_xform: Transform3D, out_boxes: Array[Dictionary]) -> void:
+	for ch in node.get_children():
+		if ch is Node3D:
+			var n3 := ch as Node3D
+			var ch_xform := rel_xform * n3.transform
+			if n3 is MeshInstance3D and bool(n3.get_meta("batch_box", false)):
+				out_boxes.append({
+					"mi": n3 as MeshInstance3D,
+					"size": n3.get_meta("box_size") as Vector3,
+					"mat": (n3 as MeshInstance3D).material_override,
+					"xform": ch_xform,
+				})
+				continue
+			_collect_batch_boxes(n3, ch_xform, out_boxes)
+
+
+static func _emit_world_uv_box(st: SurfaceTool, size: Vector3, xform: Transform3D, uv_scale: Vector3) -> void:
+	var hx := size.x * 0.5
+	var hy := size.y * 0.5
+	var hz := size.z * 0.5
+	# 6 faces, CCW outward winding (Godot front face = clockwise in screen space -> CCW outward)
+	var faces := [
+		# +X
+		[Vector3(1, 0, 0), Vector3(hx, -hy, hz), Vector3(hx, -hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, hy, hz)],
+		# -X
+		[Vector3(-1, 0, 0), Vector3(-hx, -hy, -hz), Vector3(-hx, -hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, hy, -hz)],
+		# +Y
+		[Vector3(0, 1, 0), Vector3(-hx, hy, hz), Vector3(hx, hy, hz), Vector3(hx, hy, -hz), Vector3(-hx, hy, -hz)],
+		# -Y
+		[Vector3(0, -1, 0), Vector3(-hx, -hy, -hz), Vector3(hx, -hy, -hz), Vector3(hx, -hy, hz), Vector3(-hx, -hy, hz)],
+		# +Z
+		[Vector3(0, 0, 1), Vector3(-hx, -hy, hz), Vector3(hx, -hy, hz), Vector3(hx, hy, hz), Vector3(-hx, hy, hz)],
+		# -Z
+		[Vector3(0, 0, -1), Vector3(hx, -hy, -hz), Vector3(-hx, -hy, -hz), Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz)],
+	]
+	var basis_n := xform.basis.orthonormalized()
+	for f in faces:
+		var wn := (basis_n * (f[0] as Vector3)).normalized()
+		var p0 := xform * (f[1] as Vector3)
+		var p1 := xform * (f[2] as Vector3)
+		var p2 := xform * (f[3] as Vector3)
+		var p3 := xform * (f[4] as Vector3)
+		var pts := [p0, p2, p1, p0, p3, p2]
+		var use_xz := absf(wn.y) > 0.5
+		var use_zy := (not use_xz) and absf(wn.x) > 0.5
+		for wp in pts:
+			var v := wp as Vector3
+			var uv: Vector2
+			if use_xz:
+				uv = Vector2(v.x * uv_scale.x, v.z * uv_scale.z)
+			elif use_zy:
+				uv = Vector2(v.z * uv_scale.z, -v.y * uv_scale.y)
+			else:
+				uv = Vector2(v.x * uv_scale.x, -v.y * uv_scale.y)
+			st.set_normal(wn)
+			st.set_uv(uv)
+			st.add_vertex(v)
+
+
+static func _bake_static_boxes(root: Node3D, chunk_size: float = 20.0) -> void:
+	var boxes: Array[Dictionary] = []
+	_collect_batch_boxes(root, Transform3D.IDENTITY, boxes)
+	if boxes.is_empty():
+		return
+
+	var groups: Dictionary = {} # key -> { "mat": Material, "items": Array }
+	for b in boxes:
+		var mat: Material = b["mat"]
+		var xform: Transform3D = b["xform"]
+		var sz: Vector3 = b["size"]
+		var mk := str(mat.get_instance_id()) if mat != null else "null"
+		var is_giant := (sz.x > chunk_size or sz.z > chunk_size)
+		var ck := "global" if is_giant else ("%d_%d" % [floori(xform.origin.x / chunk_size), floori(xform.origin.z / chunk_size)])
+		var gkey := mk + "|" + ck
+		if not groups.has(gkey):
+			groups[gkey] = {"mat": mat, "items": []}
+		(groups[gkey]["items"] as Array).append(b)
+
+	var batch_holder := Node3D.new()
+	batch_holder.name = "BatchedArchitecture"
+	root.add_child(batch_holder)
+
+	for gkey in groups.keys():
+		var g: Dictionary = groups[gkey]
+		var mat: Material = g["mat"]
+		var uv_scale := Vector3(0.36, 0.36, 0.36)
+		if mat != null and mat.has_meta("world_uv_scale"):
+			uv_scale = mat.get_meta("world_uv_scale") as Vector3
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for b in g["items"]:
+			_emit_world_uv_box(st, b["size"] as Vector3, b["xform"] as Transform3D, uv_scale)
+		if mat is StandardMaterial3D and (mat as StandardMaterial3D).normal_enabled:
+			st.generate_tangents()
+		var mesh := st.commit()
+		if mesh != null and mesh.get_surface_count() > 0:
+			var mi := MeshInstance3D.new()
+			mi.mesh = mesh
+			mi.material_override = mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			batch_holder.add_child(mi)
+
+	for b in boxes:
+		var old_mi: MeshInstance3D = b["mi"]
+		if is_instance_valid(old_mi):
+			old_mi.queue_free()
 
 
 static func _add_wall_bands(
@@ -221,6 +333,15 @@ static func _add_solid_wall(
 
 	# Single clean collider box matching original dimensions
 	_add_collider_box(holder, Vector3(visual_len, WALL_H, WALL_T), Vector3(0.0, WALL_H * 0.5, 0.0))
+
+	# Software box occluder for solid walls (>= 2.5m) so rooms behind concrete walls are culled cleanly
+	if length >= 2.5:
+		var occ := OccluderInstance3D.new()
+		var bocc := BoxOccluder3D.new()
+		bocc.size = Vector3(length, WALL_H, WALL_T * 0.85)
+		occ.occluder = bocc
+		occ.position = Vector3(0.0, WALL_H * 0.5, 0.0)
+		holder.add_child(occ)
 
 	# Pull trim back slightly on Z-aligned walls so corners never z-fight
 	var is_z_aligned := absf(delta.y) > absf(delta.x)
@@ -421,13 +542,13 @@ static func _add_ceiling_lamp(parent: Node3D, pos: Vector3, col: Color, energy: 
 	omni.position = Vector3(pos.x, WALL_H - 0.34, pos.z)
 	omni.light_color = col
 	omni.light_energy = energy
-	omni.omni_range = rng_range
+	omni.omni_range = minf(rng_range, 9.2) if distance_fade else rng_range
 	omni.omni_attenuation = 1.28
 	omni.shadow_enabled = false
 	if distance_fade:
 		omni.distance_fade_enabled = true
-		omni.distance_fade_begin = 16.0
-		omni.distance_fade_length = 6.0
+		omni.distance_fade_begin = 11.0
+		omni.distance_fade_length = 4.0
 	parent.add_child(omni)
 
 	if flicker:
@@ -438,10 +559,18 @@ static func _add_ceiling_lamp(parent: Node3D, pos: Vector3, col: Color, energy: 
 		})
 
 
+static func _set_visibility_range_recursive(node: Node, max_dist: float) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).visibility_range_end = max_dist
+	for ch in node.get_children():
+		_set_visibility_range_recursive(ch, max_dist)
+
+
 static func _place_prop(parent: Node3D, model_name: String, pos: Vector3, yaw: float, collider_sz: Vector3 = Vector3.ZERO) -> Node3D:
 	var inst := AssetLibrary.instantiate_model(model_name)
 	inst.position = pos
 	inst.rotation.y = yaw
+	_set_visibility_range_recursive(inst, 24.0)
 	parent.add_child(inst)
 	if collider_sz != Vector3.ZERO:
 		var sb := StaticBody3D.new()
@@ -493,6 +622,7 @@ static func _add_wall_sign(
 	lbl.outline_modulate = Color(COL_INK.r, COL_INK.g, COL_INK.b, 0.88)
 	lbl.outline_size = 6
 	lbl.shaded = true
+	lbl.visibility_range_end = 18.0
 	lbl.double_sided = false
 	lbl.position = Vector3(0.0, 0.0, 0.012 if with_plate else 0.004)
 	holder.add_child(lbl)
@@ -778,10 +908,13 @@ static func build_menu_diorama(parent: Node3D) -> Dictionary:
 
 	var cam := Camera3D.new()
 	cam.fov = 58.0
+	cam.far = 30.0
 	cam.position = Vector3(-0.15, 1.48, 2.48)
 	cam.look_at_from_position(cam.position, Vector3(-0.82, 1.32, -3.40), Vector3.UP)
 	root.add_child(cam)
 	cam.make_current()
+
+	_bake_static_boxes(root, 24.0)
 
 	return {
 		"root": root,
@@ -1501,6 +1634,8 @@ static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 	for e in nav_edges:
 		nav_adj[e[0]].append(e[1])
 		nav_adj[e[1]].append(e[0])
+
+	_bake_static_boxes(root, 28.0)
 
 	return {
 		"root": root,

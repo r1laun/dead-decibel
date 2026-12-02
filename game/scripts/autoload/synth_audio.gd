@@ -110,7 +110,7 @@ func _make_wav(samples: PackedFloat32Array, loop: bool = false) -> AudioStreamWA
 	if loop:
 		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		wav.loop_begin = 0
-		wav.loop_end = samples.size()
+		wav.loop_end = maxi(1, samples.size() - 1)
 	return wav
 
 
@@ -764,7 +764,7 @@ func update_chase_music(delta: float, in_chase: bool, monster_dist: float) -> vo
 	if in_chase:
 		var prox := clampf(1.0 - (monster_dist / 14.0), 0.0, 1.0)
 		var target_vol := lerpf(-9.5, -5.5, prox)
-		var target_pitch := lerpf(1.0, 1.08, prox)
+		var target_pitch := 1.0 if OS.get_name() == "Android" else lerpf(1.0, 1.08, prox)
 		if not _chase_music_player.playing:
 			_chase_music_player.volume_db = -24.0
 			_chase_music_player.pitch_scale = target_pitch

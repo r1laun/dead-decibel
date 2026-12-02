@@ -55,6 +55,7 @@ var _tut_prev_inv_count: int = 0
 func _ready() -> void:
 	if OS.get_name() in ["Android", "iOS"]:
 		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR_LANDSCAPE)
+		Engine.max_fps = 60
 
 	world_container = Node3D.new()
 	world_container.name = "WorldContainer"

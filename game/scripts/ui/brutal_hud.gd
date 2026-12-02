@@ -595,6 +595,8 @@ func _make_box(bg: Color, border: Color, radius: int = 2, pad_x: int = 16, pad_y
 
 
 func _attach_corner_ticks(ctrl: Control, col: Color = COL_RULE_STRONG, len_px: float = 9.0, inset: float = 1.0) -> void:
+	if OS.get_name() == "Android":
+		return
 	ctrl.set_meta("tick_color", col)
 	if not ctrl.has_meta("ticks_connected"):
 		ctrl.set_meta("ticks_connected", true)
@@ -603,6 +605,8 @@ func _attach_corner_ticks(ctrl: Control, col: Color = COL_RULE_STRONG, len_px: f
 
 
 func _set_corner_tick_color(ctrl: Control, col: Color) -> void:
+	if OS.get_name() == "Android":
+		return
 	if is_instance_valid(ctrl):
 		var prev: Color = ctrl.get_meta("tick_color", Color(-1, -1, -1, -1))
 		if prev.is_equal_approx(col):

@@ -108,7 +108,7 @@ func _ready() -> void:
 	camera = Camera3D.new()
 	camera.fov = BASE_FOV
 	camera.near = 0.05
-	camera.far = 68.0
+	camera.far = 36.0
 	head.add_child(camera)
 
 	flashlight = SpotLight3D.new()
