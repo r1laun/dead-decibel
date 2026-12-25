@@ -12,6 +12,7 @@ var _handshake: String = ""
 var _hs_code: String = ""
 var _acks: Dictionary = {}
 var _client_id: String = ""
+var _heard_voice := false
 
 
 func _assert(cond: bool, msg: String) -> void:
@@ -52,6 +53,11 @@ func _run() -> void:
 	get_tree().root.add_child(_session)
 	await _frames(5)
 	NetRelay.remote_event_received.connect(_on_remote_event)
+	NetRelay.peer_voice_received.connect(func(pid: String, pcm: PackedByteArray, level: float):
+		var avatar := _session.remote_listeners.get(pid) as RemoteListener
+		if pid != SaveState.player_id and pcm.size() == 640 and pcm[4] > 128 and level > 0.42:
+			_heard_voice = avatar != null and avatar._voice_player.playing and not avatar._voice_timeout.is_stopped()
+	)
 	if _role == "host":
 		await _host_flow()
 	else:
@@ -65,6 +71,21 @@ func _on_remote_event(from_id: String, ev: String, data: Dictionary) -> void:
 	if ev == "mp_ack":
 		_acks[str(data.get("step", ""))] = true
 		_client_id = from_id
+
+
+func _send_test_voice() -> void:
+	# Headless only. Exercise the normal encoder, signal, WebSocket and 3D receiver.
+	if DisplayServer.get_name() != "headless":
+		return
+	SaveState.mic_mode = SaveState.MIC_AUTO
+	AcousticBus.sync_mic_mode()
+	var frames := PackedFloat32Array()
+	frames.resize(1280)
+	for i in frames.size():
+		frames[i] = 0.03 * sin(TAU * 500.0 * i / 16000.0)
+	AcousticBus._consume_samples(frames, 16000)
+	SaveState.mic_mode = SaveState.MIC_OFF
+	AcousticBus.sync_mic_mode()
 
 
 func _host_flow() -> void:
@@ -89,6 +110,8 @@ func _host_flow() -> void:
 	_assert(ok, "Friend joined the room over WebSocket")
 	ok = await _wait_for(func(): return _acks.has("snapshot"))
 	_assert(ok, "Late-join friend received & applied live match snapshot")
+	_send_test_voice()
+	_assert(await _wait_for(func(): return _heard_voice), "Host received guest speech in the 3D player")
 	await _frames(40)
 
 	var canteen_open := false
@@ -133,6 +156,8 @@ func _client_flow() -> void:
 			ward_open = bool(d["is_open"])
 	_assert(ward_open, "Snapshot replicated host's open door")
 	NetRelay.send_game_event("mp_ack", {"step": "snapshot"})
+	_send_test_voice()
+	_assert(await _wait_for(func(): return _heard_voice), "Guest received host speech in the 3D player")
 
 	_session._toggle_door("door_canteen", true)
 	_session._remove_world_pickup("init_2")

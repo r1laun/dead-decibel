@@ -1,15 +1,26 @@
-# ОБЪЕКТ-07 · Design Direction v4 ("НИИ-07 / Field Instrument")
+# ОБЪЕКТ-07 · Design Direction v5 ("НИИ-07 × FNAF 3 Atmospheric Horror")
 
-The old look (generic dark SaaS cards, rounded pills, pink mannequin monster, flat grey rooms)
+The old look (generic dark SaaS cards, rounded pills, pink mannequin monster, flat evenly-lit rooms)
 is the anti-reference. Everything below replaces it.
 
-## World (the fiction everything is drawn from)
-A sealed late-1980s Soviet underground medical research institute, "НИИ-07". Institutional
-two-tone paint (dark teal-green lower wall panel up to ~1.4 m, dirty cream above, a thin
-dark separating stripe), terrazzo/tile floors with drain grates, exposed ceiling pipes and
-cable trays, stencilled Cyrillic signage (room names, numbers, arrows, "ВЫХОД"), sodium
-amber work lamps vs cold fluorescent tubes, red emergency beacons near the airlock.
-Decay: water stains, rust drips, scattered papers, blood drag marks leading somewhere.
+## World & Atmosphere (НИИ-07 filtered through FNAF 3 horror DNA)
+A sealed late-1980s Soviet underground bio-research institute, "НИИ-07", drowned in oppressive
+sickly olive-green fluorescent darkness.
+- **Lighting & Shadow Crush:** 80% of every frame is deep olive-black shadow (`ambient_light_energy ~ 0.05`,
+  heavy fog `0.068`, tight ceiling light pools with soft additive dusty halos, flickering tubes).
+- **Surfaces:** Weathered black-and-sage laboratory checkerboard floors with spatially varying wet/dry
+  roughness and glossy condensate puddles reflecting corridor lights; grimy ceramic lower wall tiles
+  with dark grout and vertical water/mold drips; a signature miniature black-and-sage checkerboard
+  dado stripe (`1.40..1.54 m`); decayed olive-ash upper plaster (never blown-out bright beige).
+- **Architectural Storytelling:** Curved ribbed aluminum ceiling vent ducts, crisscrossing glinting
+  overhead cables, high recessed wall vent grates with grime streaks underneath, dark iron-framed
+  security observation windows with taped scientific notes, dual sickly-green doorway spotlights,
+  and aged Soviet НИИ-07 biohazard/acoustic/ventilation posters.
+- **Monster Presentation (Listener-07):** Darkened damp charcoal-olive materials emerging from
+  blackness with a single piercing cold pinpoint eye/visor glint.
+- **Optical Post-Process (`fnaf3_atmosphere.gdshader`, CanvasLayer 5 below HUD):** Subtle olive split-tone
+  grading (protecting emergency crimson), deep hybrid vignette, low-light ISO film grain, faint CCTV
+  scanlines, and subtle edge chromatic aberration that responds to chase tension (respects `reduce_motion`).
 
 ## Palette (tokens — use these names in code, never ad-hoc colours)
 | Token | Hex | Use |

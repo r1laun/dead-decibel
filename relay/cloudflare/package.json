@@ -1,0 +1,10 @@
+{
+  "name": "dead-decibel-cloudflare-relay",
+  "version": "4.4.2",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  }
+}

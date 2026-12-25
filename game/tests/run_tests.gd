@@ -14,6 +14,16 @@ func _assert(cond: bool, msg: String) -> void:
 		print("[FAIL] ", msg)
 
 
+func _enter_tree() -> void:
+	# Profile persistence checks and captures must never write the game save.
+	SaveState.profile_path = "user://test_profile_%d.json" % OS.get_process_id()
+
+
+func _exit_tree() -> void:
+	if FileAccess.file_exists(SaveState.profile_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SaveState.profile_path))
+
+
 func _ready() -> void:
 	call_deferred("_entry")
 
@@ -36,6 +46,10 @@ func _entry() -> void:
 		shot_dir = OS.get_environment("CAPTURE_V3_SHOTS_DIR")
 	if not shot_dir.is_empty():
 		await _capture_visual_qa_shots(shot_dir)
+		for source in SynthAudio.get_children():
+			if source is AudioStreamPlayer or source is AudioStreamPlayer3D:
+				source.stop()
+		await get_tree().create_timer(.25).timeout
 		get_tree().quit(0)
 		return
 	await _run_all_tests()
@@ -98,6 +112,9 @@ func _capture_visual_qa_shots(shot_dir: String) -> void:
 	session.player.add_item_to_inventory("screwdriver")
 	session.player.add_item_to_inventory("medkit")
 	session.player.select_slot(0)
+	session.player.wounds = 1
+	session.player.touch_cooling_off = true
+	session.player.core_heat = .45
 	session.player.known_safe_code = "4829"
 	session.hud.refresh_inventory_bar()
 	session.hud.update_objectives(false, false, false, false)
@@ -120,6 +137,8 @@ func _capture_visual_qa_shots(shot_dir: String) -> void:
 		await _wait_frames(2)
 	await _settle_ui(0.45)
 	await _save_shot(shot_dir, "v5_touch_hud.png")
+	session.player.touch_cooling_off = false
+	session.player.wounds = 0
 
 	# 3. v5_locker_peek.png — Hiding inside loc_ward locker looking out into Ward B-04 through iron louvers
 	NetRelay._handle_packet({"t": "peer_left", "player_id": "P2"})
@@ -154,7 +173,7 @@ func _capture_visual_qa_shots(shot_dir: String) -> void:
 	await _settle_ui(0.45)
 	await _save_shot(shot_dir, "v5_corridor_clean.png")
 
-	# 5. v5_biolab_wounded.png — Bio-Lab chase with upgraded Listener-07 + player.wounds = 1 (Blood-Edge Vignette)
+	# 5. v5_biolab_wounded.png — Bio-Lab chase with upgraded Listener-07 + player.wounds = 1 (Side signal interference)
 	session.hud._dossier_pinned = false
 	session.hud._dossier_peek_timer = 0.0
 	session.hud._dossier_card.visible = false
@@ -345,10 +364,257 @@ func _capture_v7_visual_qa_shots(shot_dir: String) -> void:
 	await _wait_frames(2)
 
 
+func _test_listener_motion() -> void:
+	var actor := MonsterDirector.new()
+	add_child(actor)
+	actor.spawn_stalker(Vector3.ZERO, SaveState.DIFF_NORMAL, [], [], [], {})
+	var player := actor.anim_player
+	var rig := actor._find_skeleton(actor.stalker_node)
+	var clips := ["Idle", "Walk", "Stalk", "Run", "Listen", "Alert", "Echolocate", "Inspect", "Stunned", "Attack"]
+	var complete := player != null and rig != null
+	for clip in clips:
+		complete = complete and player.has_animation(clip)
+	_assert(complete, "Listener rig contains the ten movement and reaction clips")
+	if not complete:
+		actor.free()
+		return
+
+	var timing := {"Alert": 0.55, "Echolocate": 1.75, "Inspect": 2.6, "Stunned": 5.5, "Attack": 0.85}
+	for key in timing:
+		var clip := player.get_animation(key)
+		_assert(clip.loop_mode == Animation.LOOP_NONE and absf(clip.length - timing[key]) < 0.001, key + " plays once for the duration of the interaction")
+
+	# Test the imported poses, including Blender -> glTF -> Godot axis conversion.
+	for gait in MonsterDirector.GAITS:
+		player.stop()
+		player.play(actor._anim_map[gait])
+		var drift := 0.0
+		for foot in ["Foot.R", "Foot.L"]:
+			var index := rig.find_bone(foot)
+			var contact := 0.0 if foot == "Foot.R" else MonsterDirector.LEFT_CONTACT
+			player.seek(contact * player.current_animation_length, true)
+			var start := rig.get_bone_global_pose(index).origin
+			drift = maxf(drift, absf(start.y - 0.105))
+			for i in range(1, 6):
+				var phase := i * 0.05
+				player.seek((contact + phase) * player.current_animation_length, true)
+				var ankle := rig.get_bone_global_pose(index).origin
+				var expected := start + Vector3.BACK * phase * float(MonsterDirector.GAITS[gait]) / MonsterDirector.MODEL_SCALE
+				drift = maxf(drift, ankle.distance_to(expected))
+		_assert(drift < 0.015, "%s keeps both loaded soles planted (max drift %.1f mm)" % [gait, drift * 1000.0])
+
+	actor._play_anim("walk", true)
+	player.seek(player.current_animation_length * 0.22, true)
+	actor._update_motion(1.0 / 60.0, "run", 0.0)
+	var stopped := player.current_animation_position / player.current_animation_length
+	actor._update_motion(1.0 / 60.0, "run", MonsterDirector.GAITS.run * 0.03)
+	_assert(is_equal_approx(player.current_animation_position / player.current_animation_length, stopped), "Running pose holds between samples")
+	for i in 4:
+		actor._update_motion(1.0 / 60.0, "run", 0.0)
+	var moving := player.current_animation_position / player.current_animation_length
+	_assert(is_equal_approx(stopped, 0.22) and is_equal_approx(moving, 0.25), "Walk to run keeps phase and advances only by measured travel")
+
+	actor._evaluate_hearing(Vector3(-6, 0, 0), 12.0)
+	for i in 4:
+		actor._physics_process(1.0 / 60.0)
+	_assert(actor._anim_key == "alert" and absf(actor._model.global_rotation.y) < 0.05 and actor._pose.bearing > 0.65, "The lens leads the body towards a noise")
+	for i in 24:
+		actor._physics_process(1.0 / 60.0)
+	_assert(absf(actor._model.global_rotation.y - PI / 2) < 0.02, "The body catches up to the sound bearing before pursuit")
+
+	actor.stun_with_flare(Vector3.ZERO)
+	for i in 120:
+		actor._physics_process(1.0 / 60.0)
+	var dark := actor._pose.aperture()
+	for i in 162:
+		actor._physics_process(1.0 / 60.0)
+	_assert(dark < 0.15 and actor._pose.aperture() > 0.8, "The iris closes on overload and reopens before recovery")
+	actor.stun_with_flare(Vector3.ZERO)
+	actor._update_motion(1.0 / 60.0, "stunned")
+	_assert(player.current_animation_position < 0.03, "A second flare restarts the recoil")
+
+	var locker := Node3D.new()
+	actor.add_child(locker)
+	locker.position = Vector3(-1.8, 0, 0)
+	actor.lockers_ref["test"] = {"node": locker, "exit_pos": Vector3(-0.62, 0, 0)}
+	actor.begin_locker_inspection("test")
+	for i in 72:
+		actor._physics_process(1.0 / 60.0)
+	var iris := rig.global_transform * rig.get_bone_global_pose(rig.find_bone("Iris")).origin
+	_assert(actor._anim_key == "inspect" and absf(iris.y - 1.59) < 0.10, "Inspection brings the eye level with the locker grille")
+	_assert(actor._inspect_grace_timer <= 0.0 and is_equal_approx(actor._state_timer, 1.4), "Locker pose preserves the cooling and inspection timers")
+	var left := rig.find_bone("Mask.L")
+	var right := rig.find_bone("Mask.R")
+	_assert(left >= 0 and right >= 0 and rig.get_bone_parent(rig.find_bone("Iris")) == left, "The working iris rides on its own hinged face plate")
+	if left >= 0 and right >= 0:
+		player.play("Attack", 0.0)
+		player.seek(0.12, true)
+		var shut_l := rig.get_bone_pose_rotation(left)
+		var shut_r := rig.get_bone_pose_rotation(right)
+		player.seek(0.28, true)
+		_assert(shut_l.angle_to(rig.get_bone_pose_rotation(left)) > 0.28 and shut_r.angle_to(rig.get_bone_pose_rotation(right)) > 0.28, "Both sides of the grille open at contact")
+		player.seek(0.70, true)
+		player.play("Idle", 0.0)
+		player.advance(0.1)
+		_assert(shut_l.angle_to(rig.get_bone_pose_rotation(left)) < 0.01 and shut_r.angle_to(rig.get_bone_pose_rotation(right)) < 0.01, "Leaving Attack resets both face plates")
+	actor.free()
+
+
+func _test_microphone() -> void:
+	# Inject mono frames in memory. Never open a physical input in the test suite.
+	var bus := preload("res://scripts/autoload/acoustic_bus.gd").new()
+	var packets: Array[PackedByteArray] = []
+	var alerts: Array[Vector3] = []
+	bus.voice_chunk_captured.connect(func(data, _level): packets.append(data))
+	bus.noise_emitted.connect(func(pos, _radius, tag):
+		if tag == "voice":
+			alerts.append(pos)
+	)
+	var before := SaveState.mic_mode
+	var old_sensitivity := SaveState.mic_sensitivity
+	SaveState.mic_sensitivity = 1.0
+	bus._mode = SaveState.MIC_AUTO
+	var quiet := PackedFloat32Array()
+	quiet.resize(1280)
+	var speech := PackedFloat32Array()
+	speech.resize(1280)
+	for i in speech.size():
+		speech[i] = 0.03 * sin(TAU * 500.0 * i / 16000.0)
+	bus.set_context(bus.Context.TEST)
+	bus._consume_samples(speech, 16000)
+	_assert(bus.mic_available and bus.mic_level > 0.42 and packets.is_empty() and alerts.is_empty(), "Mic test shows first words without sending audio or attracting the monster")
+	bus.set_context(bus.Context.LOBBY)
+	bus._consume_samples(speech, 16000)
+	_assert(packets.size() == 1 and alerts.is_empty(), "Lobby sends voice without in-world noise")
+	var reference := packets[0][4]
+	SaveState.mic_sensitivity = 0.5
+	bus.set_context(bus.Context.MATCH)
+	bus._consume_samples(speech, 16000)
+	_assert(packets.size() == 2 and packets[1][4] < reference and bus.mic_level < bus.VOICE_ALERT_LEVEL and alerts.is_empty(), "Lower mic sensitivity reduces the transmitted signal and prevents an alert")
+	bus.set_context(bus.Context.LOBBY)
+	packets.clear()
+	var whisper := PackedFloat32Array()
+	whisper.resize(1280)
+	whisper.fill(0.0018)
+	bus._consume_samples(whisper, 16000)
+	_assert(bus.mic_available and packets.is_empty() and bus.mic_level == 0.0, "A quiet input below the speech gate is still a working mic")
+	SaveState.mic_sensitivity = 2.0
+	bus._consume_samples(whisper, 16000)
+	bus._consume_samples(speech, 16000)
+	_assert(packets.size() == 2 and packets[0][4] > 128 and packets[1][4] > reference and bus.mic_level > 0.9, "Higher sensitivity opens the speech gate and boosts voice without restarting the mic")
+	SaveState.mic_sensitivity = 1.0
+	bus.set_context(bus.Context.MATCH)
+	bus.set_listener_position(Vector3(3, 1, 5))
+	packets.clear()
+	for i in 30:
+		bus._consume_samples(quiet, 16000)
+	_assert(not bus.mic_available and bus.mic_state == bus.MicState.SILENT and packets.is_empty(), "Zero samples show no signal and never transmit in automatic mode")
+	bus._consume_samples(speech, 16000)
+	bus._consume_samples(speech, 16000)
+	_assert(bus.mic_available and packets.size() == 2 and packets[0].size() == 640 and packets[0][0] != packets[0][4], "Recovered 16 kHz input produces playable 80 ms packets")
+	_assert(alerts.size() == 1 and alerts[0] == Vector3(3, 1, 5) and bus.current_noise_level > 0.42, "Normal speech raises the meter and emits one rate-limited alert at the player")
+	for rate in [44100, 48000]:
+		packets.clear()
+		bus._reset_packet()
+		var tone := PackedFloat32Array()
+		tone.resize(int(rate * 0.24))
+		tone.fill(0.005)
+		for offset in range(0, tone.size(), 997):
+			bus._consume_samples(tone.slice(offset, offset + 997), rate)
+		_assert(packets.size() == 3 and bus._net_chunk_buf.is_empty(), "Quiet voice at %d Hz survives fractional resampling across irregular polls" % rate)
+	packets.clear()
+	alerts.clear()
+	bus._mode = SaveState.MIC_PTT
+	SaveState.mic_mode = SaveState.MIC_PTT
+	bus._consume_samples(speech, 16000)
+	_assert(packets.is_empty() and alerts.is_empty(), "Push-to-talk blocks speech until held")
+	bus.ptt_held = true
+	bus._consume_samples(speech.slice(0, 640), 16000)
+	bus.ptt_held = false
+	_assert(packets.size() == 1 and packets[0].size() == 640 and packets[0][4] > 128 and packets[0][639] == 128, "Releasing push-to-talk finishes the last word with padded silence")
+	bus._mode = SaveState.MIC_AUTO
+	bus._consume_samples(speech.slice(0, 200), 16000)
+	bus.set_context(bus.Context.IDLE)
+	bus._consume_samples(speech, 16000)
+	_assert(packets.size() == 1 and bus._net_chunk_buf.is_empty() and bus.mic_level == 0.0, "Leaving the session clears all pending voice and closes the gate")
+	bus.free()
+	SaveState.mic_mode = before
+	SaveState.mic_sensitivity = old_sensitivity
+
+
+func _test_voice_settings(session: GameSession) -> void:
+	var hud := session.hud
+	var old_mode := SaveState.mic_mode
+	var old_gain := SaveState.mic_sensitivity
+	var old_team := SaveState.voice_volume
+	SaveState.mic_mode = SaveState.MIC_OFF
+	AcousticBus.sync_mic_mode()
+	var voice_bus := AudioServer.get_bus_index(&"Voice3D")
+	var master := AudioServer.get_bus_volume_db(0)
+	NetRelay._handle_packet({"t": "peer_joined", "player_id": "TEST_A", "callsign": "Ada"})
+	hud.toggle_pause_modal(true)
+	var panel := hud._pause_voice
+	NetRelay._handle_packet({"t": "peer_joined", "player_id": "TEST_B", "callsign": "Ben"})
+	NetRelay._handle_packet({"t": "peer_joined", "player_id": "TEST_C", "callsign": "Cam"})
+	_assert(panel.peer_rows.size() == 3 and panel.peer_rows["TEST_A"].title.text == "Ada", "Pause shows a volume control per teammate, including late arrivals")
+	await _wait_frames(3)
+	_assert(hud._pause_modal.size.y <= 720 and panel.team.slider.size.x > 300, "The full squad fits in the pause panel with room for touch sliders")
+	var touch := InputEventScreenTouch.new()
+	touch.index = 2
+	touch.pressed = true
+	touch.position = Vector2(0.0, 20.0)
+	panel.mic.slider._gui_input(touch)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 3
+	drag.position = Vector2(panel.mic.slider.size.x, 20.0)
+	panel.mic.slider._gui_input(drag)
+	_assert(is_equal_approx(SaveState.mic_sensitivity, SaveState.MIC_SENSITIVITY_MIN), "A second finger cannot steal an active microphone slider")
+	drag.index = touch.index
+	panel.mic.slider._gui_input(drag)
+	touch.pressed = false
+	panel.mic.slider._gui_input(touch)
+	_assert(is_equal_approx(SaveState.mic_sensitivity, SaveState.MIC_SENSITIVITY_MAX), "Native touch drag reaches the microphone slider's maximum without mouse emulation")
+	panel.mic.slider.value = 1.65
+	panel.team.slider.value = 0.0
+	_assert(AudioServer.is_bus_mute(voice_bus) and is_equal_approx(master, AudioServer.get_bus_volume_db(0)) and SaveState.mic_mode == SaveState.MIC_OFF, "Muting the team affects neither game sounds nor microphone mode")
+	panel.team.slider.value = 1.5
+	_assert(not AudioServer.is_bus_mute(voice_bus) and is_equal_approx(AudioServer.get_bus_volume_db(voice_bus), linear_to_db(1.5)), "Boosting team voice changes only the shared lobby and match voice bus")
+	var a: RemoteListener = session.remote_listeners["TEST_A"]
+	var b: RemoteListener = session.remote_listeners["TEST_B"]
+	var packet := PackedByteArray()
+	packet.resize(AcousticBus.VOICE_PACKET_SAMPLES)
+	packet.fill(154)
+	a.play_voice_packet(packet)
+	panel.peer_rows["TEST_A"].slider.value = 0.0
+	a.play_voice_packet(packet, 1.0, true)
+	b.play_voice_packet(packet)
+	_assert(not a._voice_player.playing and not a._lobby_voice.playing and b._voice_player.playing, "Individual mute stops buffered audio and rejects new packets only for the selected teammate")
+	panel.peer_rows["TEST_A"].slider.value = 1.75
+	a.play_voice_packet(packet)
+	a._process(0.1)
+	_assert(a._voice_player.playing and is_equal_approx(a._voice_player.max_db, 6.0 + linear_to_db(1.75)) and is_equal_approx(a._lobby_voice.volume_db, linear_to_db(1.75)) and is_zero_approx(b._lobby_voice.volume_db), "Per-player boost is independent and survives spatial voice updates")
+	NetRelay._handle_packet({"t": "peer_left", "player_id": "TEST_A"})
+	_assert(not panel.peer_rows.has("TEST_A") and panel.peer_rows.size() == 2, "Departed teammates leave the mixer")
+	hud.toggle_pause_modal(false)
+	SaveState.mic_sensitivity = 1.0
+	SaveState.voice_volume = 1.0
+	SaveState.set_peer_volume("TEST_A", 1.0)
+	SaveState.load_profile()
+	_assert(is_equal_approx(SaveState.mic_sensitivity, 1.65) and is_equal_approx(SaveState.voice_volume, 1.5) and is_equal_approx(SaveState.peer_volume("TEST_A"), 1.75), "Closing pause saves input, team and per-player levels to the local profile")
+	NetRelay.leave_room()
+	SaveState.set_peer_volume("TEST_A", 1.0)
+	SaveState.mic_mode = old_mode
+	SaveState.mic_sensitivity = old_gain
+	SaveState.voice_volume = old_team
+	SaveState.save_profile()
+
+
 func _run_all_tests() -> void:
 	print("=== DEAD DECIBEL v4.1 // GODOT 4 AUTOMATED VERIFICATION ===")
 
 	_assert(Loc != null and SaveState != null and SynthAudio != null and AcousticBus != null and NetRelay != null, "All 5 core Autoload singletons initialized")
+
+	_test_microphone()
 
 	# 1. Localization RU & EN
 	Loc.set_language("ru")
@@ -376,6 +642,7 @@ func _run_all_tests() -> void:
 	var stalker_anim := AssetLibrary.find_animation_player(test_stalker)
 	_assert(stalker_anim != null and stalker_anim.get_animation_list().size() >= 4, "Listener-07 has baked skeletal animations: " + str(stalker_anim.get_animation_list() if stalker_anim else []))
 	test_stalker.free()
+	_test_listener_motion()
 
 	var test_surv := AssetLibrary.instantiate_model("survivor_hazmat")
 	var surv_anim := AssetLibrary.find_animation_player(test_surv)
@@ -426,13 +693,54 @@ func _run_all_tests() -> void:
 	get_tree().root.add_child(session)
 	await get_tree().process_frame
 
+	var browser = session.hud._card_coop
+	var original_mode: int = browser.mode
+	browser.mode = browser.WIFI
+	_assert(browser.beacon_address("192.168.1.2", 49020.0) == "ws://192.168.1.2:49020", "Wi-Fi discovery formats JSON ports as integers")
+	_assert(browser.beacon_address("192.168.1.2", 70000.0).is_empty(), "Wi-Fi discovery rejects invalid ports")
+	_assert(not browser.valid_address("ws://192.168.1.2:80@outside.example"), "Wi-Fi invitations stay on the LAN")
+	browser.mode = browser.ONLINE
+	var server := "wss://game.example"
+	_assert(browser.parse_invite(server).code == "", "A bare server address opens the lobby list")
+	_assert(browser.parse_invite(server + "#ABCD") == {"address":server, "code":"ABCD"}, "Full invitation selects server and lobby")
+	browser.mode = original_mode
+
 	_assert(session.phase == GameSession.Phase.MAIN_MENU, "Game boots into Live 3D Main Menu")
 	_assert(session._menu_cam != null and session._menu_stalker != null, "3D Main Menu horror corridor diorama & Listener-07 active")
+	if DisplayServer.get_name() == "headless":
+		var previous_mode := SaveState.mic_mode
+		SaveState.mic_mode = SaveState.MIC_OFF
+		NetRelay.room_code = "TEST"
+		NetRelay._handle_packet({"t": "peer_joined", "player_id": "SPEAKER"})
+		session.hud._switch_menu_card("coop")
+		var speaker: RemoteListener = session.remote_listeners["SPEAKER"]
+		var voice := PackedByteArray()
+		voice.resize(AcousticBus.VOICE_PACKET_SAMPLES)
+		voice.fill(144)
+		NetRelay._handle_packet({"t": "voice", "player_id": "SPEAKER", "b64": "AAAA"})
+		_assert(not speaker._lobby_voice.playing, "Truncated audio packets are ignored")
+		NetRelay._handle_packet({"t": "voice", "player_id": "SPEAKER", "b64": Marshalls.raw_to_base64(voice)})
+		_assert(speaker._lobby_voice.playing and not speaker._voice_player.playing, "Muted players hear teammates in the lobby without a 3D position")
+		session.hud._switch_menu_card("")
+		_assert(not speaker._lobby_voice.playing, "Closing the lobby stops its voice playback")
+		NetRelay.leave_room()
+		SaveState.mic_mode = previous_mode
+
+	_assert(is_equal_approx(session._menu_stalker.scale.x, MonsterDirector.MODEL_SCALE), "Menu shows the gameplay model at the same scale")
+	for stage in range(1, 4):
+		session.hud._send_pulse()
+		session.hud._send_pulse()
+		_assert(session._menu_stage == stage and session._menu_anim.current_animation == ["Listen", "Echolocate", "Alert"][stage - 1], "Channel 07 reaction %d ignores duplicate taps" % stage)
+		session.hud._process(1.1)
+	session._update_menu(2.2)
+	_assert(session._menu_anim.current_animation == "Idle", "Radio encounter returns to idle")
 
 	# 6. Verify Recon / Practice Mode (0 Monsters)
 	session.start_match(55501, SaveState.DIFF_PRACTICE)
 	await get_tree().process_frame
 	_assert(session.phase == GameSession.Phase.PLAYING and not session.monster_director.active, "Recon Mode spawns 0 monsters for peaceful 14-room exploration")
+	if DisplayServer.get_name() == "headless":
+		await _test_voice_settings(session)
 
 	# 7. Verify Massive 64m x 56m 14-Room Facility, LoS Minimap & Multi-Stage Listener-07 AI
 	session.start_match(77707, SaveState.DIFF_NORMAL)
@@ -440,7 +748,22 @@ func _run_all_tests() -> void:
 	_assert(session.monster_director.active and session.monster_director.stalker_node != null, "Standard Mode spawns Listener-07 stalker")
 	_assert(session._cabinets.size() == 16 and session._lockers.size() == 10 and session._doors.size() == 23 and session._vents.size() == 4, "64m x 56m 14-room Complex built with 16 cabinets, 10 lockers, 23 heavy doors, and 4 crawlspace vents")
 	_assert(session.monster_director.nav_nodes.size() == 33, "33-node doorway-aligned navigation graph active across all 14 rooms")
-	_assert(session.hud.minimap != null and session.hud.minimap.wall_segments.size() >= 45, "Line-of-Sight Tactical Minimap bound with real facility wall, pillar & door segments")
+	_assert(session.hud.minimap == null, "Tactical Minimap removed from gameplay HUD (zero radar crutch)")
+	if DisplayServer.get_name() == "headless":
+		var saved_mode := SaveState.mic_mode
+		SaveState.mic_mode = SaveState.MIC_AUTO
+		AcousticBus.sync_mic_mode()
+		var origin := session.monster_director.stalker_node.global_position + Vector3(1, 1, 0)
+		AcousticBus.set_listener_position(origin)
+		var speech := PackedFloat32Array()
+		speech.resize(1280)
+		for i in speech.size():
+			speech[i] = 0.03 * sin(TAU * 500.0 * i / 16000.0)
+		AcousticBus._consume_samples(speech, 16000)
+		_assert(session.monster_director.state == MonsterDirector.STATE_INVESTIGATE and session.monster_director._suspicion_anchor == origin, "Listener-07 investigates the actual location of microphone noise")
+		AcousticBus.set_listener_position(session.player.head.global_position)
+		SaveState.mic_mode = saved_mode
+		AcousticBus.sync_mic_mode()
 
 	# Test PA Intercom Lure across facility
 	session._trigger_pa_intercom("pa_canteen", true)
@@ -460,9 +783,9 @@ func _run_all_tests() -> void:
 	var first_lk: Dictionary = session._lockers["loc_ward"]
 	first_lk["occupied"] = true
 	session.player.enter_locker("loc_ward", first_lk["inside_pos"], float(first_lk["look_yaw"]))
-	session.player.is_holding_breath = true
+	session.player.cooling_off = true
 	session.monster_director.begin_locker_inspection("loc_ward")
-	_assert(session.player.is_hiding_in_locker and session.monster_director.state == MonsterDirector.STATE_INSPECT_LOCKER, "Listener-07 inspects suspicious locker while player holds breath")
+	_assert(session.player.is_hiding_in_locker and session.monster_director.state == MonsterDirector.STATE_INSPECT_LOCKER, "Listener-07 inspects suspicious locker while cooling is off")
 	session.player.exit_locker(first_lk["exit_pos"])
 	first_lk["occupied"] = false
 
@@ -553,11 +876,24 @@ func _run_all_tests() -> void:
 	_assert(session.hud._sector_lbl.text == "СЕКТОР-ТЕСТ", "BrutalHud.set_sector_name updates sector readout directly")
 
 	# 10. Verify Catch Jumpscare Sequence & Interactive Field Tutorial
-	session.monster_director.trigger_jumpscare_pose(session.player.camera)
+	session._begin_catch_view()
 	_assert(session.monster_director._jumpscare_active and session.monster_director._jumpscare_face_light != null, "MonsterDirector.trigger_jumpscare_pose places face light & freezes stalker")
-	session.hud.play_jumpscare_flash(0.82)
-	_assert(session.hud._jumpscare_overlay.visible and session.hud._jumpscare_flash_timer > 0.0, "BrutalHud.play_jumpscare_flash activates horror strobe overlay")
+	_assert(not session.hud.visible and not session.player.hand_mount.is_visible_in_tree(), "The catch starts without the HUD, panic borders or player hands")
+	SaveState.reduce_motion = false
+	session._frame_catch(0.33)
+	var first_grab_fov := session.player.camera.fov
+	session._frame_catch(0.73)
+	_assert(session.player.camera.fov < first_grab_fov and is_equal_approx(session.monster_director.anim_player.current_animation_position, 8.0 / 12.0), "Final strike holds the eighth pose while the camera pulls in at 0.73 s")
+	SaveState.reduce_motion = true
+	session._frame_catch(0.10)
+	var fixed_fov := session.player.camera.fov
+	var fixed_light := session.monster_director._jumpscare_face_light.light_energy
+	session._frame_catch(0.79)
+	_assert(is_equal_approx(session.player.camera.fov, fixed_fov) and absf(session.player.camera.rotation.z) < 0.001 and is_equal_approx(session.monster_director._jumpscare_face_light.light_energy, fixed_light), "Reduced motion keeps a steady lens, roll and light")
+	SaveState.reduce_motion = orig_rm
 	session.monster_director.end_jumpscare_pose()
+	session._reset_player_jumpscare_camera()
+	_assert(session.hud.visible and session.player.camera.visible and session.player.camera.fov == ListenerPlayer.BASE_FOV, "Ending the catch restores the HUD, camera and field of view")
 	_assert(not session.monster_director._jumpscare_active and session.monster_director._jumpscare_face_light == null, "MonsterDirector.end_jumpscare_pose removes face light cleanly")
 	session.player.wounds = 1
 	session._on_local_player_caught()
@@ -593,14 +929,14 @@ func _run_all_tests() -> void:
 	session.player.global_position = Vector3(-4.2, 0.08, 3.2)
 	session.player.velocity = Vector3.ZERO
 	session.player.is_crouching = true
-	session.player.is_holding_breath = true
+	session.player.cooling_off = true
 	session.player.flashlight_on = false
 	session.player.is_hiding_in_locker = false
 	session.player.is_under_desk = false
 	session.monster_director.state = MonsterDirector.STATE_PATROL
 	session.monster_director.stalker_node.global_position = Vector3(-4.2, 0.0, 2.2)
 	session.monster_director.stalker_node.rotation.y = PI
-	_assert(session.monster_director._can_detect_local_player() == false, "True Blind-Stealth: silent crouching breath-hold with light off 1.0m from Listener-07 is undetected")
+	_assert(session.monster_director._can_detect_local_player() == false, "True Blind-Stealth: silent crouching robot with cooling off with light off 1.0m from Listener-07 is undetected")
 
 	session.hud.play_cage_wakeup_effect(2.5)
 	session.player.start_cage_wakeup(2.2)
@@ -610,12 +946,23 @@ func _run_all_tests() -> void:
 	session.player.add_item_to_inventory("flare")
 	session.player.select_slot(0)
 	session.hud.refresh_inventory_bar()
-	var drop_vis_with_item := session.hud._btn_drop.visible
+	var can_drop := session.hud._btn_drop.visible and not session.hud._btn_drop.disabled
 	session.player.select_slot(4)
 	session.hud.refresh_inventory_bar()
-	var drop_vis_empty := session.hud._btn_drop.visible
-	session.hud._set_touch_controls_visible(session.hud._is_touch_device)
-	_assert(drop_vis_with_item and not drop_vis_empty, "BrutalHud._btn_drop toggles visibility based on equipped item when touch controls are visible")
+	var ui := session.hud
+	_assert(can_drop and ui._btn_drop.visible and ui._btn_drop.disabled, "Drop keeps its place and disables when empty")
+	var uniform := true
+	var square_translucent := true
+	for key in [ui._btn_crouch, ui._btn_sprint, ui._btn_drop, ui._btn_fan, ui._btn_mic_hud, ui._btn_flashlight]:
+		uniform = uniform and key.size == Vector2(84,84)
+		var plate := key.get_theme_stylebox("normal") as StyleBoxFlat
+		square_translucent = square_translucent and key.modulate.a == .5 and plate.corner_radius_top_left == 0 and plate.corner_radius_bottom_right == 0
+	_assert(square_translucent, "All six action buttons have square corners and 50% opacity")
+	_assert(uniform, "Touch keys have equal target sizes")
+	_assert(ui._btn_flashlight.position + Vector2(100,0) == ui._btn_mic_hud.position, "Flashlight sits left of the mic")
+	_assert(ui._btn_mic_hud.anchor_top == 0 and ui._btn_mic_hud.offset_right == -28 and ui._btn_flashlight.offset_top > ui._sector_lbl.offset_bottom, "Utility buttons sit below the room name in the top right")
+	_assert(ui._btn_drop.position + Vector2(100,100) == ui._btn_sprint.position and ui._btn_crouch.position + Vector2(100,-100) == ui._btn_fan.position, "Actions form a square")
+	ui._set_touch_controls_visible(ui._is_touch_device)
 
 	var hud_texts: Array[String] = []
 	_collect_hud_texts(session.hud._hud_root, hud_texts)
@@ -661,12 +1008,7 @@ func _run_all_tests() -> void:
 	_assert(not session.hud._curtain_sub.visible, "hud.show_cage_curtain(true) keeps _curtain_sub hidden (title only)")
 	session.hud.show_cage_curtain(false)
 
-	var mm_parent := session.hud.minimap.get_parent()
-	var visible_mm_children: Array[Node] = []
-	for mc in mm_parent.get_children():
-		if mc is Control and (mc as Control).visible:
-			visible_mm_children.append(mc)
-	_assert(visible_mm_children.size() == 1 and visible_mm_children[0] == session.hud.minimap, "Top-Right minimap container has ONLY minimap as its visible child")
+	_assert(session.hud.minimap == null and session.hud._ascii_cctv_stamp == null, "Top-Right corner completely clean (no minimap or REC CAM stamp)")
 
 	# 13. Verify v7 Doorway Chase Navigation, Jumpscare Alignment & Humanized Copy
 	# 13a. Collision layers & masks + Doorway chase navigation stress test
@@ -796,41 +1138,70 @@ func _run_all_tests() -> void:
 	_assert(orient_val == 4, "ProjectSettings display/window/handheld/orientation == 4 (Sensor Landscape, got %d)" % orient_val)
 	_assert(is_equal_approx(ListenerPlayer.TOUCH_SPRINT_THRESHOLD, 0.90), "ListenerPlayer.TOUCH_SPRINT_THRESHOLD == 0.90 (got %.2f)" % ListenerPlayer.TOUCH_SPRINT_THRESHOLD)
 
-	# 14b. Touch Joystick walk vs sprint threshold verification (0.85 stays walk, 0.95 triggers sprint)
+	# 14b. Touch Joystick decoupled from Sprint: full joystick pull without Sprint button stays walk; Sprint button enables sprint
 	session.start_match(77707, SaveState.DIFF_PRACTICE)
 	await get_tree().physics_frame
 	var tp: ListenerPlayer = session.player
 	tp.controls_enabled = true
 	tp.is_crouching = false
 	tp.is_under_desk = false
-	tp.is_holding_breath = false
+	tp.cooling_off = false
 	tp.is_hiding_in_locker = false
 	tp.is_caged = false
 	tp.is_downed = false
 	tp.is_dead = false
 	tp.wounds = 0
+	var thermal := session.monster_director
+	thermal._exhaust.clear()
+	thermal._sample_exhaust(.3)
+	_assert(thermal._exhaust.has(tp.global_position), "Powered fans leave a short thermal trail")
+	tp.touch_cooling_off = true
+	tp._update_cooling(3.0)
+	for tick in 8:
+		thermal._sample_exhaust(.25)
+	_assert(not thermal._exhaust.has(tp.global_position), "Thermal trail fades after two seconds with cooling off")
+	_assert(tp.cooling_off and is_equal_approx(tp.core_heat, .5) and not tp._fan.playing, "Fan stops and core heats while held")
+	var releases: Array[Vector3] = []
+	var collect := func(pos: Vector3, radius: float, tag: String):
+		if tag == "overheat" and radius >= 25.0:
+			releases.append(pos)
+	AcousticBus.noise_emitted.connect(collect)
+	tp._update_cooling(3.1)
+	_assert(tp.overheated and not tp.cooling_off and releases == [tp.global_position], "Overheat reveals exact position once")
+	tp._update_cooling(6.0)
+	tp._update_cooling(7.0)
+	_assert(not tp.overheated and not tp.cooling_off and releases.size() == 1, "Held input cannot repeatedly trip the valve")
+	tp.touch_cooling_off = false
+	tp._update_cooling(.1)
+	AcousticBus.noise_emitted.disconnect(collect)
+	tp.is_crouching = true
+	tp.is_under_desk = true
+	tp.toggle_crouch()
+	_assert(tp.is_crouching, "Desk blocks standing up")
+	tp.is_under_desk = false
+	tp.is_crouching = false
 	tp.adrenaline_timer = 0.0
 	tp.global_position = Vector3(-4.2, 0.08, 2.8)
 	tp.rotation.y = 0.0
 	tp.velocity = Vector3.ZERO
-	tp.touch_move_vec = Vector2(0.0, -0.85)
-	tp.touch_sprinting = true # Even if flag is set, 0.85 pull must clamp to walk speed
+	tp.touch_move_vec = Vector2(0.0, -1.0)
+	tp.touch_sprinting = false # Full joystick edge pull alone must NEVER trigger sprint
 	for _wi in range(25):
 		await get_tree().physics_frame
-	var walk_speed_85 := Vector2(tp.velocity.x, tp.velocity.z).length()
-	_assert(walk_speed_85 > 1.5 and walk_speed_85 <= ListenerPlayer.WALK_SPEED + 0.05, "Touch joystick pull 0.85 stays in walk speed (%.2f m/s <= %.2f)" % [walk_speed_85, ListenerPlayer.WALK_SPEED + 0.05])
+	var walk_speed_full := Vector2(tp.velocity.x, tp.velocity.z).length()
+	_assert(walk_speed_full > 1.5 and walk_speed_full <= ListenerPlayer.WALK_SPEED + 0.05, "Full touch joystick pull stays at walk speed without Sprint button (%.2f m/s <= %.2f)" % [walk_speed_full, ListenerPlayer.WALK_SPEED + 0.05])
 
 	tp.global_position = Vector3(-4.2, 0.08, 2.8)
 	tp.velocity = Vector3.ZERO
-	tp.touch_move_vec = Vector2(0.0, -0.95)
-	tp.touch_sprinting = true
+	tp.touch_move_vec = Vector2(0.0, -0.75)
+	tp.toggle_touch_sprint()
 	for _si in range(25):
 		await get_tree().physics_frame
-	var sprint_speed_95 := Vector2(tp.velocity.x, tp.velocity.z).length()
+	var sprint_speed_btn := Vector2(tp.velocity.x, tp.velocity.z).length()
 	tp.touch_move_vec = Vector2.ZERO
 	tp.touch_sprinting = false
 	tp.velocity = Vector3.ZERO
-	_assert(sprint_speed_95 > ListenerPlayer.WALK_SPEED + 0.50, "Touch joystick pull 0.95 triggers sprint speed (%.2f m/s > %.2f)" % [sprint_speed_95, ListenerPlayer.WALK_SPEED + 0.50])
+	_assert(sprint_speed_btn > ListenerPlayer.WALK_SPEED + 0.50, "Dedicated touch Sprint button activates sprint speed (%.2f m/s > %.2f)" % [sprint_speed_btn, ListenerPlayer.WALK_SPEED + 0.50])
 
 	# 14c. Sustained chase + continuous-noise stress test (120 physics steps across rooms/doorways)
 	session.start_match(77707, SaveState.DIFF_NORMAL)
@@ -889,6 +1260,95 @@ func _run_all_tests() -> void:
 	_assert(stress_elapsed_ms < 500.0, "120-step sustained chase + continuous noise stress test completes in %.2f ms (< 500ms)" % stress_elapsed_ms)
 	_assert(moving_steps >= 110 and min_step_speed > 1.5 and stress_dist > 5.0, "Monster stays moving smoothly across rooms/doorways under continuous noise (moving=%d/120, min_spd=%.2f, dist=%.2fm)" % [moving_steps, min_step_speed, stress_dist])
 
+	# 14d. Chase Mechanic Integrity: no crouch-invisibility exploit, clean locker rip-out, LoS-break escape & timer expiry
+	session.start_match(77707, SaveState.DIFF_NORMAL)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	md = session.monster_director
+	if not md._grid_baked:
+		md._bake_walkability_grid()
+
+	# Mid-chase crouch + light off right in front of monster MUST stay locked and catch!
+	session.player.controls_enabled = false
+	session.player.is_crouching = true
+	session.player.cooling_off = true
+	session.player.flashlight_on = false
+	session.player.is_hiding_in_locker = false
+	session.player.is_under_desk = false
+	session.player.is_caged = false
+	session.player.is_downed = false
+	session.player.is_dead = false
+	session.player.velocity = Vector3.ZERO
+	session.player.global_position = Vector3(-14.2, 0.08, 2.8)
+	session.player.force_update_transform()
+	md.stalker_body.global_position = Vector3(-14.2, 0.0, 5.0)
+	md.stalker_body.rotation.y = 0.0
+	md.stalker_body.velocity = Vector3.ZERO
+	md.stalker_body.force_update_transform()
+	md.state = MonsterDirector.STATE_CHASE
+	md._state_timer = 5.5
+	md._echolocate_cooldown = 99.0
+	md._goal_pos = Vector3(-14.2, 0.0, 2.8)
+	var chase_p: Array[Vector3] = [Vector3(-14.2, 0.0, 2.8)]
+	md._current_path = chase_p
+	var caught_crouched := false
+	for _cf in range(90):
+		md._physics_process(1.0 / 60.0)
+		if md.state == MonsterDirector.STATE_COOLDOWN:
+			caught_crouched = true
+			break
+	_assert(caught_crouched, "Mid-chase crouching with flashlight off in plain sight does not drop chase and catches cleanly")
+
+	# Seen locker entry mid-chase rips player OUT of locker cleanly before jumpscare
+	session.start_match(77707, SaveState.DIFF_NORMAL)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	md = session.monster_director
+	if not md._grid_baked:
+		md._bake_walkability_grid()
+	var lk_id_test := str(session._lockers.keys()[0])
+	var lk_test: Dictionary = session._lockers[lk_id_test]
+	var lk_exit_test: Vector3 = lk_test["exit_pos"]
+	session.player.controls_enabled = false
+	session.player.global_position = lk_exit_test
+	session.player.force_update_transform()
+	md.stalker_body.global_position = lk_exit_test + Vector3(0.0, 0.0, 2.4)
+	md.stalker_body.rotation.y = 0.0
+	md.stalker_body.force_update_transform()
+	md.state = MonsterDirector.STATE_CHASE
+	md._state_timer = 5.5
+	md._echolocate_cooldown = 99.0
+	lk_test["occupied"] = true
+	session.player.enter_locker(lk_id_test, lk_test["inside_pos"], float(lk_test["look_yaw"]))
+	md.notify_player_hid_in_locker(lk_id_test, lk_exit_test)
+	for _lf in range(120):
+		md._physics_process(1.0 / 60.0)
+		if md.state == MonsterDirector.STATE_COOLDOWN:
+			break
+	_assert(md.state == MonsterDirector.STATE_COOLDOWN and not session.player.is_hiding_in_locker and not bool(lk_test["occupied"]), "Seen locker entry mid-chase cleanly rips player out of locker and enters COOLDOWN")
+
+	# Expired chase timer mid-path cleanly exits STATE_CHASE -> STATE_INVESTIGATE
+	session.start_match(77707, SaveState.DIFF_NORMAL)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	md = session.monster_director
+	if not md._grid_baked:
+		md._bake_walkability_grid()
+	session.player.controls_enabled = false
+	session.player.global_position = Vector3(24.0, 0.08, -12.0)
+	session.player.flashlight_on = false
+	session.player.force_update_transform()
+	md.stalker_body.global_position = Vector3(-14.2, 0.0, 5.0)
+	md.stalker_body.force_update_transform()
+	md.state = MonsterDirector.STATE_CHASE
+	md._state_timer = 0.05
+	md._echolocate_cooldown = 99.0
+	md._goal_pos = Vector3(24.0, 0.0, -12.0)
+	md._build_nav_path_to(md._goal_pos)
+	for _ef in range(10):
+		md._physics_process(1.0 / 60.0)
+	_assert(md.state == MonsterDirector.STATE_INVESTIGATE, "Expired chase timer without LoS cleanly transitions CHASE -> INVESTIGATE (got %s)" % md.state)
+
 	var ws_port := OS.get_environment("ECHO7_LIVE_WS_PORT")
 	if not ws_port.is_empty():
 		SaveState.relay_url = "ws://127.0.0.1:" + ws_port
@@ -902,13 +1362,146 @@ func _run_all_tests() -> void:
 		NetRelay.leave_room()
 		SaveState.relay_url = "ws://127.0.0.1:8787"
 
+	# 15. v4.5.0 Regression Tests: 4 Humanized Robots, Funny Co-op Name Gate, 3x Double-Tap Hint, 3D Voice, 2-Strike Permadeath
+	var robot_models_ok := true
+	for rm_name in RemoteListener.ROBOT_MODELS:
+		var rsc := AssetLibrary.get_model_scene(rm_name)
+		if rsc == null:
+			robot_models_ok = false
+			break
+		var rinst := rsc.instantiate()
+		var ranim := AssetLibrary.find_animation_player(rinst)
+		if ranim == null or ranim.get_animation_list().size() < 5:
+			robot_models_ok = false
+		rinst.free()
+	_assert(robot_models_ok, "All 4 humanized robot GLBs (lab/schoolgirl/suit/casual) load with >=5 animations")
+	_assert(AssetLibrary.get_icon("ui_mic") != null and AssetLibrary.get_icon("ui_mic_off") != null, "New mic HUD icons (ui_mic, ui_mic_off) load cleanly")
+	session.hud._set_visor_damage(.82)
+	_assert(is_equal_approx(session.hud._post_fx_mat.get_shader_parameter("visor_damage"), .82), "Damage activates side interference")
+	session.hud._set_visor_damage(0.0)
+	_assert(is_zero_approx(session.hud._post_fx_mat.get_shader_parameter("visor_damage")), "Repair clears side interference")
+
+	var funny_name := SaveState.generate_funny_callsign()
+	_assert(funny_name.contains(" ") and funny_name.length() <= 16, "Funny English default callsign has Adjective Noun format: " + funny_name)
+
+	# Co-op Name Gate test (blank submission assigns funny English default)
+	SaveState.callsign = "SURVIVOR"
+	SaveState.callsign_set = false
+	session.hud._card_coop.open_browser()
+	_assert(session.hud._card_coop._name_gate.visible, "Co-op name gate prompts player before entering lobby browser when callsign unset")
+	var assigned_name: String = session.hud._card_coop.confirm_name_gate("")
+	_assert(assigned_name.contains(" ") and SaveState.callsign == assigned_name and SaveState.callsign_set and not session.hud._card_coop._name_gate.visible, "Blank name gate assigns funny English name and unlocks browser: " + assigned_name)
+
+	# First 3 interactions double-tap hint test
+	SaveState.double_tap_hints_done = 0
+	session.hud._set_touch_controls_visible(true)
+	session.hud.set_aim_prompt("Take: Crowbar")
+	var dt_vis_0 := session.hud._prompt_dt_hint_lbl.visible
+	session._record_double_tap_hint_progress()
+	session._record_double_tap_hint_progress()
+	session._record_double_tap_hint_progress()
+	session.hud.set_aim_prompt("Take: Crowbar")
+	var dt_vis_3 := session.hud._prompt_dt_hint_lbl.visible
+	_assert(dt_vis_0 and not dt_vis_3 and SaveState.double_tap_hints_done == 3, "Double-tap pickup hint displays for first 3 interactions then hides cleanly")
+	session.hud._set_touch_controls_visible(false)
+
+	# Multiplayer 2-strike permanent death test (wounds >= 1 must permanently eliminate, drop items, enter spectator, never respawn to cage!)
+	session._clear_remote_listeners()
+	session.start_match(77707, SaveState.DIFF_NORMAL)
+	await get_tree().physics_frame
+	NetRelay.room_code = "TEST"
+	var fake_ally := RemoteListener.new()
+	fake_ally.peer_id = "ALLY-1"
+	fake_ally.callsign = "Dirty Orange"
+	fake_ally.is_dead = false
+	fake_ally.is_downed = false
+	fake_ally.is_frozen = false
+	session.add_child(fake_ally)
+	session.remote_listeners["ALLY-1"] = fake_ally
+	_assert(fake_ally._voice_player != null and fake_ally._voice_player.attenuation_filter_db < -10.0 and fake_ally._voice_player.unit_size <= 3.5, "RemoteListener 3D proximity voice player configured for clear distance attenuation")
+
+	session.player.wounds = 1
+	session.player.is_dead = false
+	session.player.is_downed = false
+	session.player.add_item_to_inventory("crowbar")
+	var pickups_before_death := session._world_pickups.size()
+	await session._on_local_player_caught()
+	_assert(session.player.is_dead and not session.player.is_downed and not session.player.is_caged, "Co-op 2nd catch (wounds >= 1) permanently eliminates player instead of respawning in cage")
+	_assert(session.player.has_item_in_inventory("crowbar") < 0 and session._world_pickups.size() == pickups_before_death + 1, "Permanent death drops carried mission tools onto floor for teammates")
+	_assert(session.phase == GameSession.Phase.PLAYING and session._spectate_peer_id == "ALLY-1", "Eliminated player enters Spectator Mode following living teammate")
+	# Dead player attempting to revive or interact must be ignored
+	fake_ally.is_downed = true
+	session._on_player_interact(session.player.camera.global_position, Vector3.FORWARD)
+	session._on_remote_event("ALLY-1", "revive_peer", {"target_id": SaveState.player_id, "heal": true})
+	_assert(session.player.is_dead, "Permanently dead player cannot be revived back into the game")
+	# Last teammate dying ends the match for spectating player too
+	session._on_remote_event("ALLY-1", "player_died", {"callsign": "Dirty Orange"})
+	_assert(session.phase == GameSession.Phase.ENDED, "Last living teammate dying transitions spectating player to Squad Game Over")
+	session._clear_remote_listeners()
+	NetRelay.room_code = ""
+
+	# v4.6.0 Viral Invite Message, Empty Lobby Quick-Start, Pause Invite & In-App Review Gate tests
+	var android_dev := preload("res://scripts/autoload/android_device.gd")
+	var inv_en: String = android_dev.build_invite_message("abcd", "", "en")
+	var inv_ru: String = android_dev.build_invite_message("abcd", "", "ru")
+	_assert(inv_en.contains("ABCD") and inv_en.contains("play.google.com/store/apps/details?id=com.r1laun.deaddecibel"), "EN invite message contains uppercase room code and Google Play URL")
+	_assert(inv_ru.contains("ABCD") and inv_ru.contains("play.google.com/store/apps/details?id=com.r1laun.deaddecibel"), "RU invite message contains uppercase room code and Google Play URL")
+
+	session.hud._card_coop.mode = session.hud._card_coop.ONLINE
+	session.hud._card_coop.target = session.hud._card_coop.DEFAULT_INTERNET_SERVER
+	Loc.set_language("en")
+	session.hud._card_coop.refresh_texts()
+	var coop_tabs: Array[Button] = session.hud._card_coop.tabs
+	_assert(not coop_tabs[session.hud._card_coop.LOCAL].visible and coop_tabs[session.hud._card_coop.ONLINE].visible and coop_tabs[session.hud._card_coop.WIFI].visible, "Co-op browser exposes exactly 2 tabs by default (Online + Local Wi-Fi)")
+	_assert(coop_tabs[session.hud._card_coop.ONLINE].get_index() == 0 and coop_tabs[session.hud._card_coop.WIFI].get_index() == 1, "Online tab appears first (left) and Local (Wi-Fi) tab appears second (right)")
+	_assert(coop_tabs[session.hud._card_coop.ONLINE].text == "Online" and coop_tabs[session.hud._card_coop.WIFI].text == "Local (Wi-Fi)", "EN Co-op tab labels are Online and Local (Wi-Fi)")
+	Loc.set_language("ru")
+	session.hud._card_coop.refresh_texts()
+	_assert(coop_tabs[session.hud._card_coop.ONLINE].text == "Онлайн" and coop_tabs[session.hud._card_coop.WIFI].text == "Локально (Wi-Fi)", "RU Co-op tab labels are Онлайн and Локально (Wi-Fi)")
+	_assert(session.hud._btn_nav_quit != null and session.hud._btn_nav_quit.visible and session.hud._btn_nav_quit.text == "Выход", "Main menu displays RU Quit button (Выход)")
+	Loc.set_language("en")
+	_assert(session.hud._btn_nav_quit.text == "Quit", "Main menu displays EN Quit button (Quit)")
+	session.hud._card_coop.last_list = "force_refresh"
+	session.hud._card_coop.show_rooms([])
+	_assert(session.hud._card_coop._quick_start_btn.visible, "Empty online co-op browser shows Quick Start (Public Match) CTA")
+	session.hud._card_coop.show_rooms([{"code": "ZXCV", "host": "TestHost", "count": 1}])
+	_assert(not session.hud._card_coop._quick_start_btn.visible, "Non-empty online co-op browser hides Quick Start button and preserves it for later empty refreshes")
+	session.hud._card_coop.show_rooms([])
+	_assert(is_instance_valid(session.hud._card_coop._quick_start_btn) and session.hud._card_coop._quick_start_btn.visible, "Quick Start button survives room list refreshes via slice(3)")
+
+	NetRelay.room_code = "QWER"
+	session.hud.toggle_pause_modal(true)
+	_assert(session.hud._btn_pause_invite.visible and session.hud._btn_pause_invite.text.contains("QWER"), "Pause menu shows mid-match co-op Invite button with live room code")
+	session.hud.toggle_pause_modal(false)
+	NetRelay.room_code = ""
+	session.hud.toggle_pause_modal(true)
+	_assert(not session.hud._btn_pause_invite.visible, "Pause menu hides Invite button in Solo mode")
+	session.hud.toggle_pause_modal(false)
+
+	SaveState.matches_completed = 0
+	SaveState.review_prompted = false
+	var r1: bool = SaveState.record_match_finished(false, 40.0)
+	var r2: bool = SaveState.record_match_finished(false, 60.0)
+	var r3: bool = SaveState.record_match_finished(false, 120.0)
+	var r4: bool = SaveState.record_match_finished(true, 180.0)
+	_assert((not r1) and (not r2) and r3 and (not r4) and SaveState.review_prompted, "In-App Review triggers once on >=2nd engaged match (>=90s) and never repeats")
+	SaveState.matches_completed = 0
+	SaveState.review_prompted = false
+	var rv1: bool = SaveState.record_match_finished(true, 55.0)
+	var rv2: bool = SaveState.record_match_finished(true, 55.0)
+	_assert(rv1 and (not rv2), "In-App Review triggers once immediately on first victory escape and never repeats")
+
 	Loc.set_language("en")
 	SaveState.difficulty = SaveState.DIFF_NORMAL
 	SaveState.callsign = "SURVIVOR"
+	SaveState.callsign_set = false
+	SaveState.double_tap_hints_done = 0
 	SaveState.reduce_motion = false
 	SaveState.tutorial_completed = false
 	SaveState.total_escapes = 0
 	SaveState.best_escape_sec = 0.0
+	SaveState.matches_completed = 0
+	SaveState.review_prompted = false
 	SaveState.save_profile()
 
 	session.queue_free()

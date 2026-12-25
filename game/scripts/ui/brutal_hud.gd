@@ -1,26 +1,29 @@
 class_name BrutalHud
 extends CanvasLayer
 
+signal radio_pulsed(stage: int)
+signal menu_noise
 signal start_solo_requested(difficulty: int)
 signal start_coop_match_requested(difficulty: int)
 signal resume_requested
 signal restart_match_requested
 signal return_to_menu_requested
 signal safe_code_submitted(entered_code: String)
+signal spectate_next_requested
 
-# НИИ-07 / Soviet Field Instrument Design Tokens (DESIGN.md)
-const COL_INK := Color(0.039, 0.047, 0.043, 0.96)       # #0A0C0B
-const COL_PANEL := Color(0.067, 0.082, 0.075, 0.92)     # #111513
-const COL_PANEL_HI := Color(0.102, 0.125, 0.114, 0.96)  # #1A201D
-const COL_RULE := Color(0.851, 0.824, 0.757, 0.14)      # #D9D2C1 @ 14%
-const COL_RULE_STRONG := Color(0.851, 0.824, 0.757, 0.30)
-const COL_PAPER := Color(0.867, 0.839, 0.769, 1.0)      # #DDD6C4
-const COL_PAPER_DIM := Color(0.612, 0.592, 0.541, 1.0)  # #9C978A
-const COL_PAPER_MUTE := Color(0.384, 0.373, 0.341, 1.0) # #625F57
-const COL_SODIUM := Color(0.890, 0.635, 0.231, 1.0)     # #E3A23B
-const COL_SIGNAL := Color(0.800, 0.227, 0.180, 1.0)     # #CC3A2E
-const COL_PHOSPHOR := Color(0.557, 0.863, 0.620, 1.0)   # #8EDC9E
-const COL_COLD := Color(0.498, 0.722, 0.784, 1.0)       # #7FB8C8
+# НИИ-07 × FNAF 3 CRT Phosphor Terminal Design Tokens (DESIGN.md v5)
+const COL_INK := Color(0.022, 0.035, 0.020, 0.96)        # #060905 deep CRT olive-black
+const COL_PANEL := Color(0.045, 0.072, 0.040, 0.88)      # #0B120A translucent FNAF 3 olive glass
+const COL_PANEL_HI := Color(0.105, 0.165, 0.086, 0.95)   # #1B2A16 lit phosphor hover/active
+const COL_RULE := Color(0.560, 0.720, 0.360, 0.24)       # dim olive grid hairline
+const COL_RULE_STRONG := Color(0.580, 0.780, 0.380, 0.54)# crisp FNAF 3 "MUTE CALL" olive bezel
+const COL_PAPER := Color(0.840, 0.910, 0.740, 1.0)       # #D6E8BD phosphor sage-cream text
+const COL_PAPER_DIM := Color(0.540, 0.660, 0.450, 1.0)   # #8AA873 muted CRT sage
+const COL_PAPER_MUTE := Color(0.350, 0.440, 0.290, 1.0)  # #59704A dim olive metadata
+const COL_SODIUM := Color(0.680, 0.870, 0.380, 1.0)      # #ADDE61 sickly FNAF 3 olive-phosphor accent
+const COL_SIGNAL := Color(0.860, 0.200, 0.160, 1.0)      # #DB3329 stark emergency crimson
+const COL_PHOSPHOR := Color(0.500, 0.920, 0.460, 1.0)    # #80EB75 bright radar/OK phosphor
+const COL_COLD := Color(0.420, 0.820, 0.720, 1.0)        # #6BD1B8 cold clinical teal
 
 # Compatibility aliases
 const COL_BG := COL_PANEL
@@ -48,25 +51,25 @@ const JOY_OFFSET_BOTTOM := -42.0
 class AcousticScopeControl extends Control:
 	var mono_font: Font = null
 	var mono_bold: Font = null
-	var is_holding_breath: bool = false
+	var cooling_off: bool = false
 	var chase_flare: float = 0.0
 	var _wave_history: PackedFloat32Array = PackedFloat32Array()
 	var _poly_pts: PackedVector2Array = PackedVector2Array()
 	var _wave_accum: float = 0.0
 	var _redraw_accum: float = 0.0
 	var _pulse_time: float = 0.0
-	var _prev_holding_breath: bool = false
+	var _prev_cooling_off: bool = false
 	var _first_draw: bool = true
 
 	func _init() -> void:
-		custom_minimum_size = Vector2(188, 38)
+		custom_minimum_size = Vector2(280, 28)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_wave_history.resize(44)
 		_wave_history.fill(0.0)
 		_poly_pts.resize(44)
 
-	func tick(delta: float, holding_breath: bool) -> void:
-		is_holding_breath = holding_breath
+	func tick(delta: float, fan_stopped: bool) -> void:
+		cooling_off = fan_stopped
 		_pulse_time += delta
 		_wave_accum += delta
 		_redraw_accum += delta
@@ -77,13 +80,13 @@ class AcousticScopeControl extends Control:
 				_wave_history[i] = _wave_history[i + 1]
 			var jitter := sin(_pulse_time * 37.0) * cos(_pulse_time * 19.0)
 			var sample := jitter * (0.03 + nl * 0.92)
-			if is_holding_breath:
+			if cooling_off:
 				sample *= 0.22
 			_wave_history[_wave_history.size() - 1] = clampf(sample, -1.0, 1.0)
-		if _first_draw or _redraw_accum >= 0.05 or is_holding_breath != _prev_holding_breath:
+		if _first_draw or _redraw_accum >= 0.05 or cooling_off != _prev_cooling_off:
 			_first_draw = false
 			_redraw_accum = 0.0
-			_prev_holding_breath = is_holding_breath
+			_prev_cooling_off = cooling_off
 			queue_redraw()
 
 	func _draw() -> void:
@@ -91,50 +94,216 @@ class AcousticScopeControl extends Control:
 		if sz.x < 24.0 or sz.y < 16.0:
 			return
 		var rect := Rect2(Vector2.ZERO, sz)
-		var bg_col := COL_INK.lerp(Color(0.18, 0.03, 0.03, 0.98), chase_flare * 0.45)
-		var brd_col := COL_RULE.lerp(COL_SIGNAL, chase_flare)
+		var bg_col := COL_INK.lerp(Color(0.20, 0.03, 0.03, 0.98), chase_flare * 0.48)
+		var brd_col := COL_RULE_STRONG.lerp(COL_SIGNAL, chase_flare)
 		draw_rect(rect, bg_col, true)
-		draw_rect(rect, brd_col, false, lerpf(1.0, 2.2, chase_flare))
+		draw_rect(rect, brd_col, false, lerpf(1.0, 2.0, chase_flare))
 
-		for gx_i in range(1, 6):
-			var gx := lerpf(2.0, sz.x - 2.0, float(gx_i) / 6.0)
-			draw_line(Vector2(gx, 2.0), Vector2(gx, sz.y - 2.0), Color(COL_PHOSPHOR, 0.07), 1.0)
-
-		var mid_y := sz.y * 0.62
-		draw_line(Vector2(3.0, mid_y), Vector2(sz.x - 3.0, mid_y), Color(COL_PHOSPHOR, 0.14), 1.0)
+		# Subtle ASCII CRT scanlines inside bar
+		var sc_y := 4.0
+		while sc_y < sz.y - 2.0:
+			draw_line(Vector2(2.0, sc_y), Vector2(sz.x - 2.0, sc_y), Color(COL_SODIUM, 0.05), 1.0)
+			sc_y += 4.0
 
 		var nl_cur := AcousticBus.current_noise_level
 		var trace_col := COL_SIGNAL if (nl_cur >= 0.45 or chase_flare > 0.35) else (
 			COL_SODIUM if nl_cur >= 0.18 else COL_PHOSPHOR
 		)
-		if is_holding_breath:
+		if cooling_off:
 			trace_col = COL_COLD
 
 		if mono_font != null:
-			var tag_left := Loc.t("ACOUSTIC_HOLD") if is_holding_breath else Loc.t("ACOUSTIC_TAG")
-			draw_string(mono_font, Vector2(6.0, 12.0), tag_left, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(trace_col, 0.85))
+			# Pure animated ASCII block noise meter (NO heartbeat/oscilloscope line!)
+			var tag_left := Loc.t("ACOUSTIC_HOLD") if cooling_off else Loc.t("ACOUSTIC_TAG")
+			var bar_cells := 12
+			var filled := clampi(int(round(nl_cur * float(bar_cells))), 0, bar_cells)
+			var tick_i := int(floor(_pulse_time * 12.0))
+			var bar_s := ""
+			for b_i in range(bar_cells):
+				if b_i < filled:
+					bar_s += "█" if b_i < filled - 1 else ("▓" if (tick_i + b_i) % 2 == 0 else "█")
+				elif b_i == filled and nl_cur > 0.03:
+					bar_s += "▒" if tick_i % 2 == 0 else "░"
+				else:
+					bar_s += "░"
+			var glitch_sym := ""
+			if chase_flare > 0.25 and (tick_i % 3 == 0):
+				glitch_sym = "!" if (tick_i % 2 == 0) else "#"
+			var baseline_y := sz.y * 0.5 + 4.5
+			var f_bold := mono_bold if mono_bold != null else mono_font
+			var left_str := "> " + tag_left + glitch_sym
 			var db_val := clampi(int(round(nl_cur * 96.0)), 0, 99)
 			var db_str := "%02d dB" % db_val
-			var f_bold := mono_bold if mono_bold != null else mono_font
-			draw_string(f_bold, Vector2(sz.x - 46.0, 12.0), db_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, trace_col)
+			var bar_w := mono_font.get_string_size(bar_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			var db_w := f_bold.get_string_size(db_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			var bar_x := roundf((sz.x - bar_w) * 0.5)
+			draw_string(f_bold, Vector2(10.0, baseline_y), left_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(trace_col, 0.94))
+			draw_string(mono_font, Vector2(bar_x, baseline_y), bar_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(trace_col, 0.92))
+			draw_string(f_bold, Vector2(sz.x - 10.0 - db_w, baseline_y), db_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, trace_col)
 
-		var n_pts := _wave_history.size()
-		for i in range(n_pts):
-			var px := lerpf(5.0, sz.x - 5.0, float(i) / float(max(1, n_pts - 1)))
-			var py := mid_y - _wave_history[i] * (sz.y * 0.30)
-			_poly_pts[i] = Vector2(px, py)
-		if _poly_pts.size() >= 2:
-			draw_polyline(_poly_pts, Color(trace_col, 0.25), 3.2, true)
-			draw_polyline(_poly_pts, trace_col, 1.5, true)
+
+class AsciiCctvStampControl extends Control:
+	# Compact FNAF 3 x НИИ-07 animated ASCII CCTV camera/signal stamp (replaces minimap — ZERO radar!)
+	var mono_font: Font = null
+	var mono_bold: Font = null
+	var time_sec: float = 0.0
+	var match_sec: float = 0.0
+	var glitch_level: float = 0.0
+	var reduce_motion: bool = false
+	var _redraw_accum: float = 0.0
+	const GLITCH_CHARS := ["░", "▒", "▓", "#", "%", "/", ":", "?"]
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(198, 56)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func tick(delta: float, p_glitch: float, p_reduce_motion: bool) -> void:
+		reduce_motion = p_reduce_motion
+		glitch_level = clampf(p_glitch, 0.0, 1.0)
+		if not reduce_motion:
+			time_sec += delta
+		match_sec += delta
+		_redraw_accum += delta
+		if _redraw_accum >= 0.095:
+			_redraw_accum = 0.0
+			queue_redraw()
+
+	func _draw() -> void:
+		var sz := size
+		if sz.x < 40.0 or sz.y < 24.0:
+			return
+		var f_reg := mono_font if mono_font != null else ThemeDB.fallback_font
+		var f_bld := mono_bold if mono_bold != null else f_reg
+		var tick_i := int(floor(time_sec * 10.0))
+		var is_burst := (not reduce_motion) and ((tick_i % 23 == 0) or (glitch_level > 0.25 and tick_i % 3 == 0))
+		var jitter_x := 0.0
+		if is_burst:
+			jitter_x = float(((tick_i * 7) % 5) - 2) * (1.2 + glitch_level * 2.4)
+
+		var bg_c := COL_PANEL.lerp(Color(0.22, 0.04, 0.04, 0.90), glitch_level * 0.55)
+		var brd_c := COL_RULE_STRONG.lerp(COL_SIGNAL, glitch_level)
+		draw_rect(Rect2(Vector2.ZERO, sz), bg_c, true)
+		draw_rect(Rect2(Vector2.ZERO, sz), brd_c, false, 1.0)
+
+		# Subtle scanlines + ASCII double corners
+		var sy := 4.0
+		while sy < sz.y - 2.0:
+			draw_line(Vector2(2.0, sy), Vector2(sz.x - 2.0, sy), Color(COL_SODIUM, 0.05), 1.0)
+			sy += 4.0
+		var corner_c := COL_SIGNAL if glitch_level > 0.35 else COL_SODIUM
+		draw_string(f_bld, Vector2(2.0, 11.0), "╔", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, corner_c)
+		draw_string(f_bld, Vector2(sz.x - 10.0, 11.0), "╗", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, corner_c)
+		draw_string(f_bld, Vector2(2.0, sz.y - 3.0), "╚", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, corner_c)
+		draw_string(f_bld, Vector2(sz.x - 10.0, sz.y - 3.0), "╝", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, corner_c)
+
+		# Line 1: blinking ● REC + CAM::NII-07
+		var blink_on := reduce_motion or ((int(floor(time_sec * 2.0)) % 2) == 0)
+		var rec_col := COL_SIGNAL if blink_on else Color(COL_SIGNAL, 0.22)
+		draw_circle(Vector2(17.0 + jitter_x, 19.0), 3.6, rec_col)
+		var cam_txt := "REC  CAM::07"
+		if is_burst:
+			var gch: String = GLITCH_CHARS[(tick_i * 3) % GLITCH_CHARS.size()]
+			cam_txt = "REC  C" + gch + "M::0" + GLITCH_CHARS[(tick_i * 5 + 2) % GLITCH_CHARS.size()]
+		draw_string(f_bld, Vector2(26.0 + jitter_x, 23.0), cam_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, COL_PAPER if glitch_level < 0.35 else COL_SIGNAL)
+
+		# Line 2: live animated ASCII signal wave + elapsed shift timer
+		var mins := int(match_sec) / 60
+		var secs := int(match_sec) % 60
+		var sig := ""
+		var glyphs := ["░", "▒", "▓", "█", "▓", "▒"]
+		for i in range(7):
+			var gi := (i + tick_i) % glyphs.size()
+			if glitch_level > 0.30 and ((i + tick_i) % 2 == 0):
+				sig += GLITCH_CHARS[(i * 3 + tick_i) % GLITCH_CHARS.size()]
+			else:
+				sig += glyphs[gi]
+		var line2 := "%s  %02d:%02d" % [sig, mins, secs]
+		var l2_col := COL_SIGNAL if glitch_level > 0.35 else COL_SODIUM
+		draw_string(f_reg, Vector2(14.0 - jitter_x * 0.6, 42.0), line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(l2_col, 0.88))
+
+
+class AsciiGlitchOverlay extends Control:
+	# Lightweight animated ASCII glitch micro-tears & surveillance viewfinder corner ticks (both menu & gameplay)
+	var mono_font: Font = null
+	var time_sec: float = 0.0
+	var intensity: float = 0.0
+	var reduce_motion: bool = false
+	var _redraw_accum: float = 0.0
+	const FRAGS := [
+		"░░▒▒▓", "▓▒░", "//0x07", "::SIG::", "NII-07", "ERR_DB",
+		"╠══╣", "┼─┤", "█▓▒░", "CH::07", "0x7F", "▓▓░", "░▒▓█"
+	]
+
+	func _init() -> void:
+		set_anchors_preset(Control.PRESET_FULL_RECT)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func tick(delta: float, p_intensity: float, p_reduce_motion: bool) -> void:
+		reduce_motion = p_reduce_motion
+		intensity = clampf(p_intensity, 0.0, 1.0)
+		if reduce_motion:
+			return
+		time_sec += delta
+		_redraw_accum += delta
+		if _redraw_accum >= 0.085:
+			_redraw_accum = 0.0
+			queue_redraw()
+
+	func _draw() -> void:
+		var sz := size
+		if sz.x < 64.0 or sz.y < 64.0:
+			return
+		var fnt := mono_font if mono_font != null else ThemeDB.fallback_font
+		var c_base := COL_SIGNAL if intensity > 0.35 else COL_SODIUM
+
+		# Subtle ASCII corner viewfinder brackets framing the entire screen
+		var frame_c := Color(c_base, 0.24 + intensity * 0.36)
+		draw_string(fnt, Vector2(6.0, 14.0), "┌─", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, frame_c)
+		draw_string(fnt, Vector2(sz.x - 24.0, 14.0), "─┐", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, frame_c)
+		draw_string(fnt, Vector2(6.0, sz.y - 6.0), "└─", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, frame_c)
+		draw_string(fnt, Vector2(sz.x - 24.0, sz.y - 6.0), "─┘", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, frame_c)
+
+		if reduce_motion:
+			return
+
+		var tick_i := int(floor(time_sec * 12.0))
+		# Calm ambient: 1-2 brief micro-glitches every few ticks; Chase/Loud: 6-10 active ASCII glitch tears!
+		var active_burst := (intensity > 0.12) or ((tick_i % 19) < 3)
+		if not active_burst:
+			return
+		var count := 2 if intensity <= 0.12 else clampi(int(round(lerpf(3.0, 9.0, intensity))), 3, 9)
+		for i in range(count):
+			var h1 := (tick_i * 37 + i * 73 + 11) % 97
+			var h2 := (tick_i * 53 + i * 29 + 7) % 89
+			var nx := float(h1) / 97.0
+			var ny := float(h2) / 89.0
+			# Keep center 48% clear of text clutter so gameplay aiming stays 100% crisp
+			if nx > 0.26 and nx < 0.74 and ny > 0.26 and ny < 0.74:
+				ny = ny * 0.35 if (i % 2 == 0) else 1.0 - (1.0 - ny) * 0.35
+			var px := nx * (sz.x - 90.0) + 12.0
+			var py := ny * (sz.y - 24.0) + 18.0
+			var frag: String = FRAGS[(h1 + h2 + i) % FRAGS.size()]
+			var alpha := lerpf(0.14, 0.52, intensity) * (0.65 + 0.35 * float((tick_i + i) % 2))
+			var col := COL_SIGNAL if (intensity > 0.30 and (i % 2 == 0)) else COL_SODIUM
+			# Phosphor ghost offset for genuine CRT glitch look
+			draw_string(fnt, Vector2(px + 2.0, py), frag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(COL_COLD, alpha * 0.45))
+			draw_string(fnt, Vector2(px, py), frag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(col, alpha))
 
 
 class ChaseInterferenceOverlay extends Control:
+	var mono_font: Font = null
 	var intensity: float = 0.0
 	var proximity: float = 0.0
 	var pulse_time: float = 0.0
 	var reduce_motion: bool = false
 	var _redraw_accum: float = 0.0
 	var _was_visible: bool = false
+	const CHASE_ASCII := [
+		"▓▓▓ ERR::LISTENER_07_PROXIMITY ▒▒▒",
+		"/// SIGNAL_CORRUPT [0x7F] ///",
+		"░░░ AUDIO_SPIKE :: BREAK_LOS ░░░",
+		"█████▒▒▒░░░ SYSTEM_BREACH ░░░▒▒▒"
+	]
 
 	func _init() -> void:
 		set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -167,21 +336,6 @@ class ChaseInterferenceOverlay extends Control:
 		var pulse := 0.5 + 0.5 * sin(pulse_time * 9.5)
 		var fast_flick := 0.5 + 0.5 * sin(pulse_time * 31.0 + cos(pulse_time * 17.0))
 
-		# Dynamic tunnel-vision tightening borders synced to stalker proximity (< 16m)
-		var squeeze := lerpf(0.035, 0.135, proximity) * intensity
-		var band_w := sz.x * squeeze * (0.94 + 0.10 * pulse)
-		var band_h := sz.y * squeeze * (0.94 + 0.10 * pulse)
-		for b_i in range(3):
-			var frac := float(3 - b_i) / 3.0
-			var bw := band_w * frac
-			var bh := band_h * frac
-			var edge_a := intensity * (0.14 + 0.16 * proximity) * (1.15 - frac * 0.45)
-			var edge_col := Color(0.055, 0.012, 0.014, clampf(edge_a, 0.0, 0.62))
-			draw_rect(Rect2(0.0, 0.0, sz.x, bh), edge_col, true)
-			draw_rect(Rect2(0.0, sz.y - bh, sz.x, bh), edge_col, true)
-			draw_rect(Rect2(0.0, bh, bw, maxf(0.0, sz.y - bh * 2.0)), edge_col, true)
-			draw_rect(Rect2(sz.x - bw, bh, bw, maxf(0.0, sz.y - bh * 2.0)), edge_col, true)
-
 		# Erratic horizontal signal-interference panic bars & dark/crimson tears (capped at 8)
 		var phase := int(floor(pulse_time * 18.0))
 		var tear_count := clampi(int(round(lerpf(4.0, 8.0, proximity))), 4, 8)
@@ -200,6 +354,9 @@ class ChaseInterferenceOverlay extends Control:
 			else:
 				var sig_a := intensity * (0.10 + 0.22 * proximity) * (0.55 + 0.45 * fast_flick)
 				draw_rect(Rect2(clampf(x_off, 0.0, sz.x * 0.4), bar_y, bar_w, bar_h), Color(COL_SIGNAL.r, COL_SIGNAL.g, COL_SIGNAL.b, sig_a), true)
+				if i < 4 and mono_font != null:
+					var msg: String = CHASE_ASCII[(i + phase) % CHASE_ASCII.size()]
+					draw_string(mono_font, Vector2(clampf(x_off + 24.0, 18.0, sz.x * 0.55), bar_y - 2.0), msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(COL_SIGNAL, clampf(sig_a * 1.45, 0.0, 0.78)))
 
 		# Pulsing red corner panic brackets synced to proximity
 		var inset := lerpf(28.0, 14.0, proximity)
@@ -223,6 +380,14 @@ class ChaseInterferenceOverlay extends Control:
 
 var player: ListenerPlayer = null
 var minimap: LoSMinimapControl = null
+var _ascii_cctv_stamp: AsciiCctvStampControl = null
+var _ascii_glitch_overlay: AsciiGlitchOverlay = null
+var _radio: Button
+var _message: Label
+var _transmission := 0
+var _radio_wait := 0.0
+var _signal_time := 0.0
+var _signal_accum: float = 0.0
 
 # Typography & Theme
 var _theme: Theme
@@ -234,10 +399,12 @@ var _font_mono: Font
 var _font_mono_bold: Font
 
 # Root layers
+var _post_fx_layer: CanvasLayer
+var _post_fx_rect: ColorRect
+var _post_fx_mat: ShaderMaterial
+var _post_fx_time: float = 0.0
 var _danger_overlay: ColorRect
-var _blood_vignette: TextureRect
-var _blood_vig_alpha: float = 0.0
-var _blood_pulse_t: float = 0.0
+var _visor_damage: float = 0.0
 var _chase_panic_overlay: Control
 var _chase_vignette: TextureRect
 var _chase_interference: ChaseInterferenceOverlay
@@ -247,9 +414,6 @@ var _chase_pulse_t: float = 0.0
 var _wakeup_overlay: Control
 var _wakeup_timer: float = 0.0
 var _wakeup_duration: float = 2.5
-var _jumpscare_overlay: Control
-var _jumpscare_flash_timer: float = 0.0
-var _jumpscare_flash_duration: float = 0.85
 var _modal_scrim: ColorRect
 var _black_curtain: ColorRect
 var _curtain_title: Label
@@ -270,6 +434,7 @@ var _btn_nav_solo: Button
 var _btn_nav_coop: Button
 var _btn_nav_settings: Button
 var _btn_nav_how: Button
+var _btn_nav_quit: Button
 var _active_menu_tab: String = ""
 
 var _card_solo: PanelContainer
@@ -277,23 +442,9 @@ var _diff_title_lbl: Label
 var _diff_btns: Array[Button] = []
 var _btn_begin_solo: Button
 
-var _card_coop: PanelContainer
-var _coop_title_lbl: Label
-var _lbl_callsign: Label
-var _lbl_relay: Label
-var _name_input: LineEdit
-var _relay_input: LineEdit
-var _code_input: LineEdit
-var _coop_status_lbl: Label
-var _relay_hint_lbl: Label
-var _public_rooms_box: VBoxContainer
-var _btn_create_room: Button
-var _btn_copy_code: Button
-var _btn_join_code: Button
-var _btn_refresh_public: Button
-var _btn_launch_coop: Button
-var _coop_conn_status: String = ""
-var _coop_error_msg: String = ""
+const CoopBrowser := preload("res://scripts/ui/coop_browser.gd")
+const AndroidDevice := preload("res://scripts/autoload/android_device.gd")
+var _card_coop: CoopBrowser
 
 var _card_settings: PanelContainer
 var _set_title_lbl: Label
@@ -303,7 +454,13 @@ var _slider_sens: HSlider
 var _lbl_vol: Label
 var _val_vol_lbl: Label
 var _slider_vol: HSlider
+const TouchSlider := preload("res://scripts/ui/touch_slider.gd")
+const VoiceSettings := preload("res://scripts/ui/voice_settings.gd")
 var _btn_mic_mode: Button
+var _menu_voice: VoiceSettings
+var _pause_voice: VoiceSettings
+var _pause_voice_title: Label
+var _pause_mic_mode: Button
 var _btn_gyro: Button
 var _btn_haptics: Button
 var _btn_reduce_motion: Button
@@ -325,6 +482,7 @@ var _dossier_card: PanelContainer
 var _dossier_pinned: bool = false
 var _dossier_peek_timer: float = 0.0
 var _seals_done_count: int = 0
+var _obj_done_flags: Array[bool] = [false, false, false, false]
 var _obj_header_lbl: Label
 var _obj_rows: Dictionary = {}
 var _obj_boxes: Dictionary = {}
@@ -347,7 +505,7 @@ var _last_pill_bg: Color = Color(-1, -1, -1, -1)
 var _last_pill_border: Color = Color(-1, -1, -1, -1)
 var _last_pill_border_w: int = -1
 
-var _breath_bar: ProgressBar
+var _heat_bar: ProgressBar
 
 var _reticle_dot: ColorRect
 var _reticle_canvas: Control
@@ -361,6 +519,10 @@ var _last_reticle_dot_active: int = -1
 var _prompt_box: PanelContainer
 var _prompt_icon: TextureRect
 var _prompt_lbl: Label
+var _prompt_dt_hint_lbl: Label
+var _spectator_bar: PanelContainer
+var _btn_spectate_next: Button
+var _spectate_target_name: String = ""
 
 var _toast_plate: PanelContainer
 var _toast_lbl: Label
@@ -382,13 +544,22 @@ var _tut_step: int = 0
 # Mobile Touch Controls
 var _is_touch_device: bool = false
 var _touch_controls_visible: bool = false
-var _joy_base: Panel
-var _joy_knob: Panel
+var _joy_base: Control
+var _joy_knob: Control
 var _joy_sprinting: bool = false
-var _btn_breath: Button
+const ACTION_SIZE := Vector2(84, 84)
+const THUMB_ORIGIN := Vector2(-290, -266)
+const ACTION_PITCH := 100.0
+var _btn_sprint: Button
+var _btn_fan: Button
 var _btn_flashlight: Button
 var _btn_crouch: Button
 var _btn_drop: Button
+var _btn_ptt: Button
+var _btn_mic_hud: Button
+var _mic_hud_icon: TextureRect
+var _mic_touch_idx := -1
+var _joy_moved_since_touch: bool = false
 
 # Double-Tap Ripple Indicator
 var _tap_ripple_ctrl: Control
@@ -404,6 +575,7 @@ var _safe_entered: String = ""
 # Pause & End Modals
 var _pause_title_lbl: Label
 var _btn_resume: Button
+var _btn_pause_invite: Button
 var _btn_restart: Button
 var _btn_to_menu: Button
 
@@ -431,20 +603,11 @@ func _ready() -> void:
 	_load_fonts_and_build_theme()
 	_build_all_ui()
 	Loc.language_changed.connect(func(_l: String): refresh_texts())
-	NetRelay.room_joined.connect(func(_c: String, _h: bool):
-		_coop_error_msg = ""
-		_coop_conn_status = "connected"
-		_refresh_coop_ui()
-	)
-	NetRelay.room_left.connect(func(_r: String): _refresh_coop_ui())
-	NetRelay.peer_updated.connect(func(_id: String, _s: Dictionary): _refresh_coop_ui())
-	NetRelay.peer_removed.connect(func(_id: String): _refresh_coop_ui())
-	NetRelay.host_migrated.connect(func(_id: String, _n: String): _refresh_coop_ui())
-	NetRelay.open_lobbies_received.connect(_on_open_lobbies)
-	if NetRelay.has_signal("relay_error"):
-		NetRelay.connect("relay_error", _on_relay_error)
-	if NetRelay.has_signal("connection_status_changed"):
-		NetRelay.connect("connection_status_changed", _on_relay_connection_status)
+	AcousticBus.mic_state_changed.connect(_on_mic_state_changed)
+	NetRelay.room_joined.connect(func(_code, _host): _sync_menu_mic())
+	NetRelay.room_left.connect(func(_reason): _sync_menu_mic())
+	if OS.has_environment("ECHO7_OPEN_COOP"):
+		_switch_menu_card.call_deferred("coop")
 	refresh_texts()
 
 
@@ -507,6 +670,11 @@ func _load_fonts_and_build_theme() -> void:
 	_theme = Theme.new()
 	_theme.default_font = _font_sans
 	_theme.default_font_size = 16
+	_theme.set_type_variation(&"VoiceLabel", &"Label")
+	_theme.set_color("font_color", &"VoiceLabel", COL_PAPER)
+	_theme.set_type_variation(&"VoicePercent", &"Label")
+	_theme.set_color("font_color", &"VoicePercent", COL_SODIUM)
+	_theme.set_font("font", &"VoicePercent", _font_mono_bold)
 
 	# LineEdit styling (recessed ink input + sodium focus/caret)
 	var le_norm := _make_box(COL_INK, COL_RULE_STRONG, 2, 12, 9, 1)
@@ -581,12 +749,13 @@ func _anchor_box(c: Control, ax0: float, ay0: float, ax1: float, ay1: float, ox0
 	c.offset_bottom = oy1
 
 
-func _make_box(bg: Color, border: Color, radius: int = 2, pad_x: int = 16, pad_y: int = 11, border_w: int = 1) -> StyleBoxFlat:
+func _make_box(bg: Color, border: Color, radius: int = 0, pad_x: int = 16, pad_y: int = 11, border_w: int = 1) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
 	s.border_color = border
 	s.set_border_width_all(border_w)
-	s.set_corner_radius_all(radius)
+	# Crisp 0..1px retro military/CRT terminal corners on panels/buttons, while preserving circular knobs (radius > 12)
+	s.set_corner_radius_all(mini(radius, 1) if radius <= 12 else radius)
 	s.content_margin_left = pad_x
 	s.content_margin_right = pad_x
 	s.content_margin_top = pad_y
@@ -627,67 +796,185 @@ func _on_draw_corner_ticks(ctrl: Control, len_px: float, inset: float) -> void:
 	var x1 := sz.x - inset
 	var y1 := sz.y - inset
 	var l := minf(len_px, minf(sz.x, sz.y) * 0.28)
-	var w := 1.5
-	ctrl.draw_line(Vector2(x0, y0 + l), Vector2(x0, y0), col, w)
-	ctrl.draw_line(Vector2(x0, y0), Vector2(x0 + l, y0), col, w)
-	ctrl.draw_line(Vector2(x1 - l, y0), Vector2(x1, y0), col, w)
-	ctrl.draw_line(Vector2(x1, y0), Vector2(x1, y0 + l), col, w)
-	ctrl.draw_line(Vector2(x0, y1 - l), Vector2(x0, y1), col, w)
-	ctrl.draw_line(Vector2(x0, y1), Vector2(x0 + l, y1), col, w)
-	ctrl.draw_line(Vector2(x1 - l, y1), Vector2(x1, y1), col, w)
-	ctrl.draw_line(Vector2(x1, y1 - l), Vector2(x1, y1), col, w)
+	var w := 1.8
+	# Subtle retro CRT scanlines + ASCII double-line corner glyphs across terminal panels
+	if sz.y >= 44.0:
+		var scan_col := Color(COL_SODIUM.r, COL_SODIUM.g, COL_SODIUM.b, 0.038)
+		var sy := 4.0
+		while sy < sz.y - 4.0:
+			ctrl.draw_line(Vector2(2.0, sy), Vector2(sz.x - 2.0, sy), scan_col, 1.0)
+			sy += 5.0
+	if _font_mono_bold != null and sz.x >= 96.0 and sz.y >= 36.0:
+		ctrl.draw_string(_font_mono_bold, Vector2(x0 + 2.0, y0 + 11.0), "╔", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+		ctrl.draw_string(_font_mono_bold, Vector2(x1 - 10.0, y0 + 11.0), "╗", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+		ctrl.draw_string(_font_mono_bold, Vector2(x0 + 2.0, y1 - 3.0), "╚", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+		ctrl.draw_string(_font_mono_bold, Vector2(x1 - 10.0, y1 - 3.0), "╝", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+		# Subtle ASCII phosphor divider pips along top border
+		var mid_x := sz.x * 0.5
+		ctrl.draw_string(_font_mono, Vector2(mid_x - 16.0, y0 + 10.0), "░▒▓▒░", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(col, 0.45))
+	else:
+		ctrl.draw_line(Vector2(x0, y0 + l), Vector2(x0, y0), col, w)
+		ctrl.draw_line(Vector2(x0, y0), Vector2(x0 + l, y0), col, w)
+		ctrl.draw_line(Vector2(x1 - l, y0), Vector2(x1, y0), col, w)
+		ctrl.draw_line(Vector2(x1, y0), Vector2(x1, y0 + l), col, w)
+		ctrl.draw_line(Vector2(x0, y1 - l), Vector2(x0, y1), col, w)
+		ctrl.draw_line(Vector2(x0, y1), Vector2(x0 + l, y1), col, w)
+		ctrl.draw_line(Vector2(x1 - l, y1), Vector2(x1, y1), col, w)
+		ctrl.draw_line(Vector2(x1, y1 - l), Vector2(x1, y1), col, w)
 
 
 func _style_button(btn: Button, primary_cta: bool = false, selected: bool = false) -> void:
-	var focus_box := _make_box(Color.TRANSPARENT, COL_SODIUM, 2, 16, 11, 1)
+	var focus_box := _make_box(Color.TRANSPARENT, COL_SODIUM, 0, 16, 11, 1)
 	btn.add_theme_stylebox_override("focus", focus_box)
 	if primary_cta:
-		var cta_norm := _make_box(COL_SODIUM, COL_SODIUM, 2, 18, 12, 1)
-		var cta_hov := _make_box(Color(0.945, 0.698, 0.298, 1.0), Color(0.945, 0.698, 0.298, 1.0), 2, 18, 12, 1)
-		var cta_prs := _make_box(Color(0.760, 0.520, 0.165, 1.0), COL_SODIUM, 2, 18, 12, 1)
-		var cta_dis := _make_box(COL_PANEL, COL_RULE, 2, 18, 12, 1)
+		# Illuminated Soviet olive-phosphor FNAF 3 terminal CTA key (replaces bright orange SaaS bar!)
+		var cta_norm := _make_box(Color(0.165, 0.270, 0.115, 0.96), COL_SODIUM, 0, 18, 12, 2)
+		var cta_hov := _make_box(Color(0.240, 0.390, 0.165, 0.98), Color(0.80, 0.96, 0.52, 1.0), 0, 18, 12, 2)
+		var cta_prs := _make_box(Color(0.115, 0.195, 0.080, 0.98), COL_SODIUM, 0, 18, 12, 2)
+		var cta_dis := _make_box(COL_PANEL, COL_RULE, 0, 18, 12, 1)
 		btn.add_theme_stylebox_override("normal", cta_norm)
 		btn.add_theme_stylebox_override("hover", cta_hov)
 		btn.add_theme_stylebox_override("pressed", cta_prs)
 		btn.add_theme_stylebox_override("disabled", cta_dis)
-		btn.add_theme_color_override("font_color", Color(0.039, 0.047, 0.043, 1.0))
-		btn.add_theme_color_override("font_hover_color", Color(0.039, 0.047, 0.043, 1.0))
-		btn.add_theme_color_override("font_pressed_color", Color(0.039, 0.047, 0.043, 1.0))
-		btn.add_theme_color_override("font_disabled_color", Color(0.51, 0.49, 0.45, 1.0))
-		btn.add_theme_font_override("font", _font_sans_bold)
+		btn.add_theme_color_override("font_color", Color(0.90, 0.97, 0.78, 1.0))
+		btn.add_theme_color_override("font_hover_color", Color(0.96, 1.0, 0.88, 1.0))
+		btn.add_theme_color_override("font_pressed_color", COL_SODIUM)
+		btn.add_theme_color_override("font_disabled_color", COL_PAPER_MUTE)
+		btn.add_theme_font_override("font", _font_mono_bold)
 		btn.add_theme_font_size_override("font_size", 17)
 	else:
 		var bg := COL_PANEL_HI if selected else COL_PANEL
-		var brd := Color(COL_SODIUM, 0.85) if selected else COL_RULE_STRONG
-		btn.add_theme_stylebox_override("normal", _make_box(bg, brd, 2, 16, 11, 1))
-		btn.add_theme_stylebox_override("hover", _make_box(COL_PANEL_HI, Color(COL_PAPER, 0.42), 2, 16, 11, 1))
-		btn.add_theme_stylebox_override("pressed", _make_box(Color(0.145, 0.175, 0.160, 0.98), COL_SODIUM, 2, 16, 11, 1))
-		btn.add_theme_stylebox_override("disabled", _make_box(COL_INK, COL_RULE, 2, 16, 11, 1))
+		var brd := Color(COL_SODIUM, 0.90) if selected else COL_RULE_STRONG
+		btn.add_theme_stylebox_override("normal", _make_box(bg, brd, 0, 16, 11, 2 if selected else 1))
+		btn.add_theme_stylebox_override("hover", _make_box(COL_PANEL_HI, Color(COL_SODIUM, 0.72), 0, 16, 11, 1))
+		btn.add_theme_stylebox_override("pressed", _make_box(Color(0.145, 0.225, 0.115, 0.98), COL_SODIUM, 0, 16, 11, 2))
+		btn.add_theme_stylebox_override("disabled", _make_box(COL_INK, COL_RULE, 0, 16, 11, 1))
 		btn.add_theme_color_override("font_color", COL_SODIUM if selected else COL_PAPER)
-		btn.add_theme_color_override("font_hover_color", COL_PAPER)
+		btn.add_theme_color_override("font_hover_color", Color(0.94, 0.98, 0.84, 1.0))
 		btn.add_theme_color_override("font_pressed_color", COL_SODIUM)
 		btn.add_theme_color_override("font_disabled_color", COL_PAPER_MUTE)
-		btn.add_theme_font_override("font", _font_sans_bold if selected else _font_sans)
-		btn.add_theme_font_size_override("font_size", 17)
+		btn.add_theme_font_override("font", _font_mono_bold if selected else _font_mono)
+		btn.add_theme_font_size_override("font_size", 15)
 
 
 func _style_nav_switch(btn: Button, active: bool) -> void:
-	_style_button(btn, false, active)
+	var kind: String = str(btn.get_meta("nav_kind", "secondary"))
+	var is_quit := (kind == "quit")
+	var is_coop := (kind == "coop")
+	var is_primary := (kind == "primary" or is_coop)
+	var accent := Color("ff4b3e") if is_quit else (Color("7be098") if is_coop else Color("ff6944"))
+	var ink := Color("fff5e4") if active else (Color("d9a396") if is_quit else (Color("e8e5d3") if is_primary else Color("bcc2b0")))
+	btn.add_theme_font_override("font", _font_sans_bold)
+	btn.add_theme_font_size_override("font_size", 20 if is_primary else 17)
+	btn.add_theme_color_override("font_color", ink)
+	btn.add_theme_color_override("font_hover_color", Color("ff6e62") if is_quit else Color("fff7e8"))
+	btn.add_theme_color_override("font_pressed_color", accent)
+
+	var bg_idle := Color(0.085, 0.030, 0.028, 0.72) if is_quit else (Color(0.055, 0.078, 0.062, 0.86) if is_primary else Color(0.038, 0.055, 0.044, 0.74))
+	var bg_act := Color(0.24, 0.065, 0.045, 0.88) if not is_coop else Color(0.085, 0.195, 0.125, 0.88)
+	var bg_hov := Color(0.19, 0.045, 0.040, 0.88) if is_quit else (Color(0.080, 0.165, 0.110, 0.88) if is_coop else Color(0.18, 0.065, 0.045, 0.86))
+	var bg_prs := Color(0.26, 0.055, 0.045, 0.94) if is_quit else (Color(0.10, 0.22, 0.14, 0.94) if is_coop else Color(0.26, 0.08, 0.05, 0.94))
+
+	var brd_idle := Color(0.82, 0.26, 0.20, 0.30) if is_quit else (Color(0.76, 0.76, 0.62, 0.24) if is_primary else Color(0.66, 0.70, 0.58, 0.15))
+	var brd_act := Color(accent.r, accent.g, accent.b, 0.82)
+	var brd_hov := Color(accent.r, accent.g, accent.b, 0.62)
+
+	var s_norm := _make_box(bg_act if active else bg_idle, brd_act if active else brd_idle, 2, 16, 0, 1)
+	s_norm.content_margin_left = 34
+	s_norm.content_margin_right = 54
+	var s_hov := _make_box(bg_hov, brd_hov, 2, 16, 0, 1)
+	s_hov.content_margin_left = 34
+	s_hov.content_margin_right = 54
+	var s_prs := _make_box(bg_prs, brd_act, 2, 16, 0, 1)
+	s_prs.content_margin_left = 34
+	s_prs.content_margin_right = 54
+	btn.add_theme_stylebox_override("normal", s_norm)
+	btn.add_theme_stylebox_override("hover", s_hov)
+	btn.add_theme_stylebox_override("focus", s_hov)
+	btn.add_theme_stylebox_override("pressed", s_prs)
+
 	btn.set_meta("nav_active", active)
+	btn.set_meta("nav_accent", accent)
 	if not btn.has_meta("nav_draw_bound"):
 		btn.set_meta("nav_draw_bound", true)
+		btn.mouse_entered.connect(func(): menu_noise.emit())
 		btn.draw.connect(func():
-			var is_on := bool(btn.get_meta("nav_active", false))
 			var sz := btn.size
-			if sz.x < 24.0:
+			if sz.x < 24.0 or sz.y < 16.0:
 				return
-			var box_r := Rect2(sz.x - 20.0, sz.y * 0.5 - 4.5, 9.0, 9.0)
-			if is_on:
-				btn.draw_rect(box_r, COL_SODIUM, true)
+			var on := btn.is_hovered() or btn.has_focus() or bool(btn.get_meta("nav_active"))
+			var acc: Color = btn.get_meta("nav_accent", Color("ff6944"))
+			var tag: String = str(btn.get_meta("nav_tag", ""))
+			var k: String = str(btn.get_meta("nav_kind", "secondary"))
+			var y := sz.y * 0.5
+
+			# Subtle top brushed-metal specular hairline + smooth left-to-right LED glow wash
+			btn.draw_line(Vector2(2.0, 1.5), Vector2(sz.x - 2.0, 1.5), Color(1.0, 0.96, 0.86, 0.09 if on else 0.05), 1.0)
+			if on:
+				for step in 12:
+					var t_fade := 1.0 - float(step) / 12.0
+					var gx := 4.0 + float(step) * 10.0
+					btn.draw_rect(Rect2(gx, 1.0, 10.0, sz.y - 2.0), Color(acc.r, acc.g, acc.b, 0.17 * t_fade * t_fade), true)
+
+			# Vertical illuminated indicator rail on left edge
+			if on:
+				btn.draw_rect(Rect2(0.0, 0.0, 4.0, sz.y), acc, true)
 			else:
-				btn.draw_rect(box_r, COL_RULE_STRONG, false, 1.0)
+				var rail_h := 22.0 if (k == "primary" or k == "coop") else 14.0
+				btn.draw_rect(Rect2(0.0, y - rail_h * 0.5, 3.0, rail_h), Color(acc.r, acc.g, acc.b, 0.55), true)
+
+			# Crisp chevron or exit mark at x=15..22
+			var glyph_col := acc if on else Color(acc.r, acc.g, acc.b, 0.62)
+			if k == "quit":
+				btn.draw_line(Vector2(14.0, y - 4.5), Vector2(23.0, y + 4.5), glyph_col, 1.9, true)
+				btn.draw_line(Vector2(23.0, y - 4.5), Vector2(14.0, y + 4.5), glyph_col, 1.9, true)
+			else:
+				var shift := 2.0 if on else 0.0
+				btn.draw_line(Vector2(14.0 + shift, y - 5.5), Vector2(20.5 + shift, y), glyph_col, 2.0, true)
+				btn.draw_line(Vector2(20.5 + shift, y), Vector2(14.0 + shift, y + 5.5), glyph_col, 2.0, true)
+
+			# Right-aligned monospace tactical index badge (01..04 / ESC)
+			if not tag.is_empty() and _font_mono_bold != null:
+				var tag_col := Color(acc.r, acc.g, acc.b, 0.92) if on else Color(0.68, 0.72, 0.60, 0.36)
+				btn.draw_string(_font_mono_bold, Vector2(sz.x - 42.0, y + 4.5), tag, HORIZONTAL_ALIGNMENT_RIGHT, 30.0, 11, tag_col)
+
+			# Sharp corner ticks on right edge when hovered/active
+			if on:
+				var tk := 6.0
+				btn.draw_line(Vector2(sz.x - tk - 1.0, 1.5), Vector2(sz.x - 1.5, 1.5), acc, 1.6)
+				btn.draw_line(Vector2(sz.x - 1.5, 1.5), Vector2(sz.x - 1.5, tk + 1.0), acc, 1.6)
+				btn.draw_line(Vector2(sz.x - tk - 1.0, sz.y - 1.5), Vector2(sz.x - 1.5, sz.y - 1.5), acc, 1.6)
+				btn.draw_line(Vector2(sz.x - 1.5, sz.y - tk - 1.0), Vector2(sz.x - 1.5, sz.y - 1.5), acc, 1.6)
 		)
 	btn.queue_redraw()
+
+
+func _radio_text() -> void:
+	var ru := Loc.current_lang == "ru"
+	_radio.text = "Дать сигнал" if ru else "Send pulse"
+	var lines := ["РАЦИЯ    /    ТИШИНА", "«Седьмой, вы меня слышите?»", "«Эту линию обрезали вчера.»", "«Зачем ты позвал меня?»"] if ru else ["RADIO    /    SILENCE", "“Seven, can you hear me?”", "“They cut this line yesterday.”", "“Why did you call me?”"]
+	_message.text = lines[_transmission]
+	_message.modulate = Color("ff7450") if _transmission == 3 else Color("c2cab2")
+
+
+func _send_pulse() -> void:
+	if _radio_wait > 0.0 or not _menu_root.is_visible_in_tree():
+		return
+	_transmission = _transmission % 3 + 1
+	_radio_wait = 1.0
+	_radio_text()
+	radio_pulsed.emit(_transmission)
+
+
+func _draw_signal() -> void:
+	var hot := _radio.is_hovered() or _radio.has_focus() or _radio_wait > 0.0
+	var col := Color("ff6745") if hot else Color("c4573b")
+	var t := 0.0 if _get_reduce_motion() else _signal_time
+	for i in 46:
+		var x := 166.0 + 3.0 * i
+		var env := pow(absf(sin(i * 0.14 - t * 1.2)), 5)
+		var h := 1.0 + env * (14.0 if hot else 8.0) * absf(cos(i * 7.6 + t * 4.0))
+		_radio.draw_line(Vector2(x,24-h), Vector2(x,24+h), col, 1.6)
 
 
 func _make_drawer_header(parent: VBoxContainer, on_close: Callable) -> Label:
@@ -754,26 +1041,12 @@ func _tween_pop_in(ctrl: Control, start_scale: float = 0.97, start_alpha: float 
 	ctrl.set_meta("_pop_tween", tw)
 
 
-func _make_blood_vignette_tex() -> ImageTexture:
-	var w := 128
-	var h := 72
-	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
-	for y in range(h):
-		var ny := (float(y) / float(h - 1)) * 2.0 - 1.0
-		for x in range(w):
-			var nx := (float(x) / float(w - 1)) * 2.0 - 1.0
-			var ell := sqrt(nx * nx * 1.12 + ny * ny * 0.94)
-			var box_d := maxf(absf(nx), absf(ny))
-			var edge := lerpf(ell, box_d, 0.45)
-			# Keep center 52% clear; rich organic blood mottling along screen sides & corners
-			var org := 0.5 + 0.5 * (sin(nx * 11.3 + ny * 7.1) * 0.55 + cos(nx * 23.7 - ny * 17.9) * 0.45)
-			var vig := clampf((edge - 0.52) / 0.48, 0.0, 1.0)
-			var raw_a := clampf(pow(vig, 1.45) * (0.62 + 0.46 * org), 0.0, 0.96)
-			var r_col := lerpf(0.28, 0.72, clampf(org * 0.8 + vig * 0.25, 0.0, 1.0))
-			var g_col := lerpf(0.02, 0.09, org * (1.0 - vig * 0.4))
-			var b_col := 0.03
-			img.set_pixel(x, y, Color(r_col, g_col, b_col, raw_a))
-	return ImageTexture.create_from_image(img)
+func _set_visor_damage(amount: float) -> void:
+	if _visor_damage == amount:
+		return
+	_visor_damage = amount
+	if _post_fx_mat != null:
+		_post_fx_mat.set_shader_parameter("visor_damage", amount)
 
 
 func _make_chase_vignette_tex() -> ImageTexture:
@@ -798,21 +1071,32 @@ func _make_chase_vignette_tex() -> ImageTexture:
 
 
 func _build_all_ui() -> void:
+	# FNAF 3 x НИИ-07 Optical Atmosphere Post-Process Layer (below HUD at layer 5 so UI stays razor-sharp)
+	_post_fx_layer = CanvasLayer.new()
+	_post_fx_layer.name = "Fnaf3AtmosphereLayer"
+	_post_fx_layer.layer = 5
+	add_child(_post_fx_layer)
+
+	_post_fx_rect = ColorRect.new()
+	_post_fx_rect.name = "AtmosphereFilter"
+	_post_fx_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_post_fx_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_post_fx_rect.color = Color(1.0, 1.0, 1.0, 1.0)
+	_post_fx_rect.visible = false
+	if ResourceLoader.exists("res://assets/shaders/fnaf3_atmosphere.gdshader"):
+		var sh := load("res://assets/shaders/fnaf3_atmosphere.gdshader") as Shader
+		if sh != null:
+			_post_fx_mat = ShaderMaterial.new()
+			_post_fx_mat.shader = sh
+			_post_fx_rect.material = _post_fx_mat
+			_post_fx_rect.visible = true
+	_post_fx_layer.add_child(_post_fx_rect)
+
 	_danger_overlay = ColorRect.new()
 	_danger_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_danger_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_danger_overlay.color = Color(0.55, 0.06, 0.05, 0.0)
 	add_child(_danger_overlay)
-
-	_blood_vignette = TextureRect.new()
-	_blood_vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_blood_vignette.texture = _make_blood_vignette_tex()
-	_blood_vignette.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_blood_vignette.stretch_mode = TextureRect.STRETCH_SCALE
-	_blood_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_blood_vignette.modulate.a = 0.0
-	_blood_vignette.visible = false
-	add_child(_blood_vignette)
 
 	_chase_panic_overlay = Control.new()
 	_chase_panic_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -822,7 +1106,7 @@ func _build_all_ui() -> void:
 
 	_chase_vignette = TextureRect.new()
 	_chase_vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_chase_vignette.texture = _make_chase_vignette_tex()
+	_chase_vignette.texture = (load("res://assets/textures/proc/ui_chase_vignette.png") as Texture2D) if ResourceLoader.exists("res://assets/textures/proc/ui_chase_vignette.png") else _make_chase_vignette_tex()
 	_chase_vignette.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_chase_vignette.stretch_mode = TextureRect.STRETCH_SCALE
 	_chase_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -830,10 +1114,16 @@ func _build_all_ui() -> void:
 	_chase_panic_overlay.add_child(_chase_vignette)
 
 	_chase_interference = ChaseInterferenceOverlay.new()
+	_chase_interference.mono_font = _font_mono_bold
 	_chase_panic_overlay.add_child(_chase_interference)
 
 	_build_main_menu()
 	_build_gameplay_hud()
+
+	# Global animated ASCII Glitch HUD micro-tears & viewfinder corners (above UI, mouse-ignore)
+	_ascii_glitch_overlay = AsciiGlitchOverlay.new()
+	_ascii_glitch_overlay.mono_font = _font_mono_bold
+	add_child(_ascii_glitch_overlay)
 
 	_wakeup_overlay = Control.new()
 	_wakeup_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -841,13 +1131,6 @@ func _build_all_ui() -> void:
 	_wakeup_overlay.visible = false
 	_wakeup_overlay.draw.connect(_draw_wakeup_overlay)
 	add_child(_wakeup_overlay)
-
-	_jumpscare_overlay = Control.new()
-	_jumpscare_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_jumpscare_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_jumpscare_overlay.visible = false
-	_jumpscare_overlay.draw.connect(_draw_jumpscare_overlay)
-	add_child(_jumpscare_overlay)
 
 	_modal_scrim = ColorRect.new()
 	_modal_scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -911,100 +1194,131 @@ func _build_main_menu() -> void:
 	left_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_menu_root.add_child(left_shade)
 
-	var hair_div := ColorRect.new()
-	_anchor_box(hair_div, 0.0, 0.0, 0.0, 1.0, 386.0, 28.0, 387.0, -28.0)
-	hair_div.color = COL_RULE
-	hair_div.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_menu_root.add_child(hair_div)
+	# The observation window sits behind the drawers so their controls always win.
+	var window := Control.new()
+	_anchor_box(window, 0.56, 0.12, 0.94, 0.96, 0, 0, 0, 0)
+	window.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	window.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			_send_pulse()
+		elif event is InputEventScreenTouch and event.pressed:
+			_send_pulse()
+	)
+	_menu_root.add_child(window)
 
 	var left_col := VBoxContainer.new()
-	_anchor_box(left_col, 0.0, 0.0, 0.0, 1.0, 28.0, 34.0, 368.0, -28.0)
-	left_col.add_theme_constant_override("separation", 11)
+	_anchor_box(left_col, 0.0, 0.0, 0.0, 1.0, 54.0, 44.0, 364.0, -36.0)
+	left_col.add_theme_constant_override("separation", 8)
 	_menu_root.add_child(left_col)
+
 
 	_menu_title_lbl = Label.new()
 	_menu_title_lbl.uppercase = true
 	_menu_title_lbl.add_theme_font_override("font", _font_display)
-	_menu_title_lbl.add_theme_font_size_override("font_size", 40)
-	_menu_title_lbl.add_theme_color_override("font_color", COL_PAPER)
-	_menu_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_menu_title_lbl.add_theme_font_size_override("font_size", 42)
+	_menu_title_lbl.add_theme_color_override("font_color", Color("e2e1c9"))
+	_menu_title_lbl.add_theme_constant_override("line_spacing", -28)
+	_menu_title_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	left_col.add_child(_menu_title_lbl)
 
+	# Keep hidden references for localization/test compatibility without visual clutter on menu
 	_menu_sub_lbl = Label.new()
-	_menu_sub_lbl.add_theme_font_override("font", _font_sans)
-	_menu_sub_lbl.add_theme_font_size_override("font_size", 16)
-	_menu_sub_lbl.add_theme_color_override("font_color", COL_PAPER_DIM)
-	_menu_sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_menu_sub_lbl.visible = false
 	left_col.add_child(_menu_sub_lbl)
 
 	_record_plate = PanelContainer.new()
-	_record_plate.add_theme_stylebox_override("panel", _make_box(COL_PANEL, COL_RULE_STRONG, 2, 14, 9, 1))
-	_attach_corner_ticks(_record_plate, Color(COL_SODIUM, 0.65), 7.0, 1.0)
+	_record_plate.visible = false
 	left_col.add_child(_record_plate)
 
 	_record_lbl = Label.new()
-	_record_lbl.add_theme_font_override("font", _font_mono_bold)
-	_record_lbl.add_theme_font_size_override("font_size", 14)
-	_record_lbl.add_theme_color_override("font_color", COL_SODIUM)
 	_record_plate.add_child(_record_lbl)
 
 	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, 12)
+	spacer.custom_minimum_size = Vector2(0, 16)
 	left_col.add_child(spacer)
 
 	_btn_nav_solo = Button.new()
-	_btn_nav_solo.custom_minimum_size = Vector2(0, 52)
+	_btn_nav_solo.custom_minimum_size = Vector2(0, 54)
 	_btn_nav_solo.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_btn_nav_solo.set_meta("nav_kind", "primary")
+	_btn_nav_solo.set_meta("nav_tag", "01")
 	_style_nav_switch(_btn_nav_solo, false)
 	_btn_nav_solo.pressed.connect(func(): _switch_menu_card("solo"))
 	left_col.add_child(_btn_nav_solo)
 
 	_btn_nav_coop = Button.new()
-	_btn_nav_coop.custom_minimum_size = Vector2(0, 52)
+	_btn_nav_coop.custom_minimum_size = Vector2(0, 54)
 	_btn_nav_coop.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_btn_nav_coop.set_meta("nav_kind", "coop")
+	_btn_nav_coop.set_meta("nav_tag", "02")
 	_style_nav_switch(_btn_nav_coop, false)
 	_btn_nav_coop.pressed.connect(func(): _switch_menu_card("coop"))
 	left_col.add_child(_btn_nav_coop)
 
+	var nav_sep := ColorRect.new()
+	nav_sep.custom_minimum_size = Vector2(0, 1)
+	nav_sep.color = Color(0.75, 0.76, 0.64, 0.14)
+	left_col.add_child(nav_sep)
+
 	_btn_nav_settings = Button.new()
-	_btn_nav_settings.custom_minimum_size = Vector2(0, 52)
+	_btn_nav_settings.custom_minimum_size = Vector2(0, 46)
 	_btn_nav_settings.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_btn_nav_settings.set_meta("nav_kind", "secondary")
+	_btn_nav_settings.set_meta("nav_tag", "03")
 	_style_nav_switch(_btn_nav_settings, false)
 	_btn_nav_settings.pressed.connect(func(): _switch_menu_card("settings"))
 	left_col.add_child(_btn_nav_settings)
 
 	_btn_nav_how = Button.new()
-	_btn_nav_how.custom_minimum_size = Vector2(0, 52)
+	_btn_nav_how.custom_minimum_size = Vector2(0, 46)
 	_btn_nav_how.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_btn_nav_how.set_meta("nav_kind", "secondary")
+	_btn_nav_how.set_meta("nav_tag", "04")
 	_style_nav_switch(_btn_nav_how, false)
 	_btn_nav_how.pressed.connect(func(): _switch_menu_card("how"))
 	left_col.add_child(_btn_nav_how)
 
+	var quit_gap := Control.new()
+	quit_gap.custom_minimum_size = Vector2(0, 4)
+	left_col.add_child(quit_gap)
+
+	_btn_nav_quit = Button.new()
+	_btn_nav_quit.custom_minimum_size = Vector2(0, 44)
+	_btn_nav_quit.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_btn_nav_quit.set_meta("nav_kind", "quit")
+	_btn_nav_quit.set_meta("nav_tag", "05")
+	_style_nav_switch(_btn_nav_quit, false)
+	_btn_nav_quit.pressed.connect(_on_quit_pressed)
+	left_col.add_child(_btn_nav_quit)
+
 	var flex_spacer := Control.new()
 	flex_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left_col.add_child(flex_spacer)
+	_message = Label.new()
+	_message.add_theme_font_override("font", _font_mono)
+	_message.add_theme_font_size_override("font_size", 15)
+	left_col.add_child(_message)
+	_radio = Button.new()
+	_radio.custom_minimum_size.y = 48
+	_radio.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_radio.flat = true
+	_radio.add_theme_font_override("font", _font_mono_bold)
+	_radio.add_theme_font_size_override("font_size", 16)
+	_radio.add_theme_color_override("font_color", Color("ff7450"))
+	_radio.add_theme_color_override("font_hover_color", COL_PAPER)
+	for state in ["normal","hover","pressed","focus"]:
+		_radio.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	_radio.pressed.connect(_send_pulse)
+	_radio.draw.connect(_draw_signal)
+	left_col.add_child(_radio)
 
-	var foot_row := HBoxContainer.new()
-	foot_row.add_theme_constant_override("separation", 10)
-	left_col.add_child(foot_row)
-
-	var inst_id := Label.new()
-	inst_id.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	inst_id.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	inst_id.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	inst_id.text = "НИИ-07 · КТ-4 · v4.1"
-	inst_id.add_theme_font_override("font", _font_mono)
-	inst_id.add_theme_font_size_override("font_size", 13)
-	inst_id.add_theme_color_override("font_color", COL_PAPER_MUTE)
-	foot_row.add_child(inst_id)
-
-	var drawer_style := _make_box(COL_PANEL, COL_RULE_STRONG, 3, 22, 18, 1)
+	var drawer_style := _make_box(Color("0c110df5"), Color("624336"), 0, 22, 18, 1)
 
 	# A) SOLO CLEARANCE DRAWER (kept within x = 402..850 so Listener-07 stays unobstructed on the right!)
 	_card_solo = PanelContainer.new()
 	_anchor_box(_card_solo, 0.0, 0.0, 0.0, 0.0, 402.0, 46.0, 850.0, 476.0)
 	_card_solo.add_theme_stylebox_override("panel", drawer_style)
-	_attach_corner_ticks(_card_solo, COL_SODIUM, 10.0, 1.0)
+	_attach_corner_ticks(_card_solo, Color("e06443"), 10.0, 1.0)
 	_card_solo.visible = false
 	_menu_root.add_child(_card_solo)
 
@@ -1026,7 +1340,7 @@ func _build_main_menu() -> void:
 			var sel := (captured == SaveState.difficulty)
 			var sq := Rect2(14.0, db.size.y * 0.5 - 5.0, 10.0, 10.0)
 			if sel:
-				db.draw_rect(sq, COL_SODIUM, true)
+				db.draw_rect(sq, Color("ff7048"), true)
 			else:
 				db.draw_rect(sq, COL_RULE_STRONG, false, 1.0)
 		)
@@ -1046,6 +1360,8 @@ func _build_main_menu() -> void:
 	_btn_begin_solo = Button.new()
 	_btn_begin_solo.custom_minimum_size = Vector2(0, 52)
 	_style_button(_btn_begin_solo, true, false)
+	_btn_begin_solo.add_theme_stylebox_override("normal", _make_box(Color("662019"), Color("db5736")))
+	_btn_begin_solo.add_theme_stylebox_override("hover", _make_box(Color("903322"), Color("ff8351")))
 	_btn_begin_solo.add_theme_font_override("font", _font_display_md)
 	_btn_begin_solo.add_theme_font_size_override("font_size", 20)
 	_btn_begin_solo.pressed.connect(func():
@@ -1054,192 +1370,24 @@ func _build_main_menu() -> void:
 	)
 	sv.add_child(_btn_begin_solo)
 
-	# B) CO-OP RELAY UPLINK CONSOLE
-	_card_coop = PanelContainer.new()
-	_anchor_box(_card_coop, 0.0, 0.0, 0.0, 0.0, 402.0, 30.0, 902.0, 668.0)
-	_card_coop.add_theme_stylebox_override("panel", drawer_style)
-	_attach_corner_ticks(_card_coop, COL_PHOSPHOR, 10.0, 1.0)
+	_card_coop = CoopBrowser.new()
+	_anchor_box(_card_coop, 0, 0, 0, 0, 394, 48, 1230, 668)
 	_card_coop.visible = false
 	_menu_root.add_child(_card_coop)
-
-	var cv := VBoxContainer.new()
-	cv.add_theme_constant_override("separation", 10)
-	_card_coop.add_child(cv)
-
-	_coop_title_lbl = _make_drawer_header(cv, func(): _switch_menu_card(""))
-
-	var row_prof := HBoxContainer.new()
-	row_prof.add_theme_constant_override("separation", 10)
-	cv.add_child(row_prof)
-
-	var col_name := VBoxContainer.new()
-	col_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col_name.add_theme_constant_override("separation", 4)
-	row_prof.add_child(col_name)
-
-	_lbl_callsign = Label.new()
-	_lbl_callsign.add_theme_font_override("font", _font_mono)
-	_lbl_callsign.add_theme_font_size_override("font_size", 13)
-	_lbl_callsign.add_theme_color_override("font_color", COL_PAPER_DIM)
-	col_name.add_child(_lbl_callsign)
-
-	_name_input = LineEdit.new()
-	_name_input.text = SaveState.callsign
-	_name_input.placeholder_text = "SURVIVOR"
-	_name_input.custom_minimum_size = Vector2(0, 44)
-	_name_input.text_changed.connect(func(nt: String):
-		SaveState.callsign = nt.strip_edges().left(14) if not nt.strip_edges().is_empty() else "SURVIVOR"
-	)
-	_name_input.text_submitted.connect(func(_nt: String):
-		SaveState.save_profile()
-	)
-	_name_input.focus_exited.connect(func():
-		SaveState.save_profile()
-	)
-	col_name.add_child(_name_input)
-
-	var col_relay := VBoxContainer.new()
-	col_relay.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col_relay.add_theme_constant_override("separation", 4)
-	row_prof.add_child(col_relay)
-
-	_lbl_relay = Label.new()
-	_lbl_relay.add_theme_font_override("font", _font_mono)
-	_lbl_relay.add_theme_font_size_override("font_size", 13)
-	_lbl_relay.add_theme_color_override("font_color", COL_PAPER_DIM)
-	col_relay.add_child(_lbl_relay)
-
-	_relay_input = LineEdit.new()
-	_relay_input.text = SaveState.relay_url
-	_relay_input.placeholder_text = "ws://127.0.0.1:8787"
-	_relay_input.custom_minimum_size = Vector2(0, 44)
-	_relay_input.add_theme_font_override("font", _font_mono)
-	_relay_input.add_theme_font_size_override("font_size", 14)
-	_relay_input.text_changed.connect(func(nt: String):
-		_apply_normalized_relay_url(nt, false)
-	)
-	_relay_input.text_submitted.connect(func(nt: String):
-		_apply_normalized_relay_url(nt, true)
-	)
-	_relay_input.focus_exited.connect(func():
-		_apply_normalized_relay_url(_relay_input.text, true)
-	)
-	col_relay.add_child(_relay_input)
-
-	_relay_hint_lbl = Label.new()
-	_relay_hint_lbl.add_theme_font_override("font", _font_sans)
-	_relay_hint_lbl.add_theme_font_size_override("font_size", 13)
-	_relay_hint_lbl.add_theme_color_override("font_color", COL_PAPER_DIM)
-	_relay_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	cv.add_child(_relay_hint_lbl)
-
-	var row_create := HBoxContainer.new()
-	row_create.add_theme_constant_override("separation", 10)
-	cv.add_child(row_create)
-
-	_btn_create_room = Button.new()
-	_btn_create_room.custom_minimum_size = Vector2(0, 48)
-	_btn_create_room.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(_btn_create_room, true, false)
-	_btn_create_room.pressed.connect(func():
-		SynthAudio.play_2d("ui_click", -5.0)
-		_apply_normalized_relay_url(_relay_input.text, true)
-		_coop_error_msg = ""
-		_coop_conn_status = "connecting"
-		_refresh_coop_ui()
-		NetRelay.create_room(true, 1)
-	)
-	row_create.add_child(_btn_create_room)
-
-	_btn_copy_code = Button.new()
-	_btn_copy_code.custom_minimum_size = Vector2(0, 48)
-	_btn_copy_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(_btn_copy_code, false, false)
-	_btn_copy_code.pressed.connect(func():
-		SynthAudio.play_2d("ui_click", -5.0)
-		NetRelay.copy_invite_to_clipboard()
-	)
-	row_create.add_child(_btn_copy_code)
-
-	var row_join := HBoxContainer.new()
-	row_join.add_theme_constant_override("separation", 10)
-	cv.add_child(row_join)
-
-	_code_input = LineEdit.new()
-	_code_input.max_length = 6
-	_code_input.placeholder_text = "ABCD"
-	_code_input.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_code_input.custom_minimum_size = Vector2(104, 48)
-	_code_input.add_theme_font_override("font", _font_mono_bold)
-	_code_input.add_theme_font_size_override("font_size", 18)
-	row_join.add_child(_code_input)
-
-	_btn_join_code = Button.new()
-	_btn_join_code.custom_minimum_size = Vector2(0, 48)
-	_btn_join_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(_btn_join_code, false, false)
-	_btn_join_code.pressed.connect(func():
-		SynthAudio.play_2d("ui_click", -5.0)
-		_apply_normalized_relay_url(_relay_input.text, true)
-		_coop_error_msg = ""
-		_coop_conn_status = "connecting"
-		_refresh_coop_ui()
-		NetRelay.join_room(_code_input.text)
-	)
-	row_join.add_child(_btn_join_code)
-
-	_btn_refresh_public = Button.new()
-	_btn_refresh_public.custom_minimum_size = Vector2(0, 48)
-	_btn_refresh_public.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(_btn_refresh_public, false, false)
-	_btn_refresh_public.pressed.connect(func():
-		SynthAudio.play_2d("ui_click", -5.0)
-		_apply_normalized_relay_url(_relay_input.text, true)
-		_coop_error_msg = ""
-		_coop_conn_status = "connecting"
-		_refresh_coop_ui()
-		NetRelay.request_open_lobbies()
-	)
-	row_join.add_child(_btn_refresh_public)
-
-	_coop_status_lbl = Label.new()
-	_coop_status_lbl.add_theme_font_override("font", _font_mono)
-	_coop_status_lbl.add_theme_font_size_override("font_size", 14)
-	_coop_status_lbl.add_theme_color_override("font_color", COL_SODIUM)
-	_coop_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	cv.add_child(_coop_status_lbl)
-
-	var rooms_scroll := ScrollContainer.new()
-	rooms_scroll.custom_minimum_size = Vector2(0, 108)
-	rooms_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cv.add_child(rooms_scroll)
-
-	_public_rooms_box = VBoxContainer.new()
-	_public_rooms_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_public_rooms_box.add_theme_constant_override("separation", 6)
-	rooms_scroll.add_child(_public_rooms_box)
-
-	_btn_launch_coop = Button.new()
-	_btn_launch_coop.custom_minimum_size = Vector2(0, 52)
-	_style_button(_btn_launch_coop, true, false)
-	_btn_launch_coop.add_theme_font_override("font", _font_display_md)
-	_btn_launch_coop.add_theme_font_size_override("font_size", 19)
-	_btn_launch_coop.pressed.connect(func():
-		SynthAudio.play_2d("ui_click", -2.0)
-		start_coop_match_requested.emit(SaveState.difficulty)
-	)
-	cv.add_child(_btn_launch_coop)
+	_card_coop.setup(self)
+	_card_coop.closed.connect(func(): _switch_menu_card(""))
+	_card_coop.launch.connect(func(): start_coop_match_requested.emit(SaveState.difficulty))
 
 	# C) SETTINGS CONSOLE (Language Switch lives ONLY here)
 	_card_settings = PanelContainer.new()
-	_anchor_box(_card_settings, 0.0, 0.0, 0.0, 0.0, 402.0, 40.0, 916.0, 614.0)
+	_anchor_box(_card_settings, 0.0, 0.0, 0.0, 0.0, 402.0, 32.0, 916.0, 684.0)
 	_card_settings.add_theme_stylebox_override("panel", drawer_style)
-	_attach_corner_ticks(_card_settings, COL_SODIUM, 10.0, 1.0)
+	_attach_corner_ticks(_card_settings, Color("e06443"), 10.0, 1.0)
 	_card_settings.visible = false
 	_menu_root.add_child(_card_settings)
 
 	var stv := VBoxContainer.new()
-	stv.add_theme_constant_override("separation", 12)
+	stv.add_theme_constant_override("separation", 8)
 	_card_settings.add_child(stv)
 
 	_set_title_lbl = _make_drawer_header(stv, func(): _switch_menu_card(""))
@@ -1257,8 +1405,8 @@ func _build_main_menu() -> void:
 	_val_sens_lbl.add_theme_color_override("font_color", COL_SODIUM)
 	sens_row.add_child(_val_sens_lbl)
 
-	_slider_sens = HSlider.new()
-	_slider_sens.custom_minimum_size = Vector2(0, 28)
+	_slider_sens = TouchSlider.new()
+	_slider_sens.custom_minimum_size = Vector2(0, 40)
 	_slider_sens.min_value = 0.3
 	_slider_sens.max_value = 2.5
 	_slider_sens.step = 0.05
@@ -1283,8 +1431,8 @@ func _build_main_menu() -> void:
 	_val_vol_lbl.add_theme_color_override("font_color", COL_SODIUM)
 	vol_row.add_child(_val_vol_lbl)
 
-	_slider_vol = HSlider.new()
-	_slider_vol.custom_minimum_size = Vector2(0, 28)
+	_slider_vol = TouchSlider.new()
+	_slider_vol.custom_minimum_size = Vector2(0, 40)
 	_slider_vol.min_value = 0.05
 	_slider_vol.max_value = 1.2
 	_slider_vol.step = 0.05
@@ -1296,18 +1444,10 @@ func _build_main_menu() -> void:
 	)
 	stv.add_child(_slider_vol)
 
-	_btn_mic_mode = Button.new()
-	_btn_mic_mode.custom_minimum_size = Vector2(0, 48)
-	_btn_mic_mode.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_style_button(_btn_mic_mode, false, false)
-	_btn_mic_mode.add_theme_font_size_override("font_size", 16)
-	_btn_mic_mode.pressed.connect(func():
-		SynthAudio.play_2d("ui_click", -5.0)
-		SaveState.mic_mode = (SaveState.mic_mode + 1) % 3
-		SaveState.save_profile()
-		refresh_texts()
-	)
+	_btn_mic_mode = _make_mic_button()
 	stv.add_child(_btn_mic_mode)
+	_menu_voice = VoiceSettings.new()
+	stv.add_child(_menu_voice)
 
 	var toggle_grid := GridContainer.new()
 	toggle_grid.columns = 2
@@ -1376,6 +1516,7 @@ func _build_main_menu() -> void:
 	_btn_replay_tutorial.pressed.connect(func():
 		SynthAudio.play_2d("ui_click", -5.0)
 		SaveState.tutorial_completed = false
+		SaveState.double_tap_hints_done = 0
 		SaveState.save_profile()
 		refresh_texts()
 	)
@@ -1430,7 +1571,7 @@ func _build_main_menu() -> void:
 		["F", "KEY_LIGHT"],
 		["R", "KEY_CELL"],
 		["C", "KEY_CROUCH"],
-		["SPACE", "KEY_BREATH"],
+		["SPACE", "KEY_COOLING"],
 		["G / Q", "KEY_THROW"],
 		["RMB", "KEY_USE"],
 		["TAB", "KEY_DOSSIER"]
@@ -1466,6 +1607,22 @@ func _build_main_menu() -> void:
 		_manual_key_rows.append({"id": ks[1], "lbl": desc_lbl})
 
 
+func _draw_stick_hex(ctrl: Control, knob: bool) -> void:
+	var center := ctrl.size * .5
+	var radius := center.x - 2.0
+	var outline := PackedVector2Array()
+	for i in 6:
+		outline.append(center + Vector2.RIGHT.rotated(TAU * i / 6.0) * radius)
+	var edge := COL_SODIUM if knob or _joy_touch_idx >= 0 else COL_PAPER_DIM
+	ctrl.draw_colored_polygon(outline, COL_PAPER if knob else COL_INK)
+	outline.append(outline[0])
+	ctrl.draw_polyline(outline, edge, 2.0, true)
+	if not knob:
+		for i in outline.size():
+			outline[i] = center.lerp(outline[i], .63)
+		ctrl.draw_polyline(outline, Color(edge, .42), 1.0, true)
+
+
 func _build_gameplay_hud() -> void:
 	_hud_root = Control.new()
 	_hud_root.theme = _theme
@@ -1474,10 +1631,10 @@ func _build_gameplay_hud() -> void:
 	_hud_root.visible = false
 	add_child(_hud_root)
 
-	# 1. TOP-LEFT: Pause + Dossier Toggle (clean label) + Sector Readout + Collapsible Field Dossier
+	# 1. TOP-LEFT: Pause + Clean Centered Dossier Toggle + Identical-Width Field Dossier & Orientation Cards
 	var tl_col := VBoxContainer.new()
-	_anchor_box(tl_col, 0.0, 0.0, 0.0, 0.0, 20.0, 14.0, 388.0, 360.0)
-	tl_col.add_theme_constant_override("separation", 6)
+	_anchor_box(tl_col, 0.0, 0.0, 0.0, 0.0, 20.0, 14.0, 388.0, 460.0)
+	tl_col.add_theme_constant_override("separation", 10)
 	tl_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(tl_col)
 
@@ -1500,24 +1657,17 @@ func _build_gameplay_hud() -> void:
 	tl_row.add_child(_btn_pause)
 
 	_btn_dossier = Button.new()
-	_btn_dossier.custom_minimum_size = Vector2(168, 48)
-	_btn_dossier.icon = AssetLibrary.get_icon("ui_journal")
-	_btn_dossier.expand_icon = true
+	_btn_dossier.custom_minimum_size = Vector2(164, 48)
+	_btn_dossier.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_button(_btn_dossier, false, false)
-	_btn_dossier.add_theme_font_override("font", _font_sans_bold)
-	_btn_dossier.add_theme_font_size_override("font_size", 16)
+	_btn_dossier.add_theme_font_override("font", _font_mono_bold)
+	_btn_dossier.add_theme_font_size_override("font_size", 15)
 	_btn_dossier.pressed.connect(_toggle_dossier_pinned)
 	tl_row.add_child(_btn_dossier)
 
-	_sector_lbl = Label.new()
-	_sector_lbl.uppercase = true
-	_sector_lbl.add_theme_font_override("font", _font_display_md)
-	_sector_lbl.add_theme_font_size_override("font_size", 16)
-	_sector_lbl.add_theme_color_override("font_color", COL_PAPER_DIM)
-	tl_col.add_child(_sector_lbl)
-
 	_dossier_card = PanelContainer.new()
-	_dossier_card.custom_minimum_size = Vector2(360, 0)
+	_dossier_card.custom_minimum_size = Vector2(368, 0)
+	_dossier_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_dossier_card.add_theme_stylebox_override("panel", _make_box(COL_PANEL, COL_RULE_STRONG, 2, 16, 13, 1))
 	_attach_corner_ticks(_dossier_card, COL_SODIUM, 8.0, 1.0)
 	_dossier_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1547,20 +1697,17 @@ func _build_gameplay_hud() -> void:
 		d_vb.add_child(row)
 
 		var box := Control.new()
-		box.custom_minimum_size = Vector2(15, 15)
+		box.custom_minimum_size = Vector2(24, 16)
 		box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		box.set_meta("done", false)
 		box.draw.connect(func():
 			var is_done := bool(box.get_meta("done", false))
-			var r := Rect2(Vector2(1, 1), Vector2(13, 13))
+			var f_m := _font_mono_bold if _font_mono_bold != null else ThemeDB.fallback_font
 			if is_done:
-				box.draw_rect(r, Color(COL_PHOSPHOR, 0.16), true)
-				box.draw_rect(r, COL_PHOSPHOR, false, 1.2)
-				box.draw_line(Vector2(3.5, 7.5), Vector2(6.5, 10.5), COL_PHOSPHOR, 1.8, true)
-				box.draw_line(Vector2(6.5, 10.5), Vector2(11.5, 4.5), COL_PHOSPHOR, 1.8, true)
+				box.draw_string(f_m, Vector2(0.0, 13.0), "[X]", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, COL_PHOSPHOR)
 			else:
-				box.draw_rect(r, COL_RULE_STRONG, false, 1.0)
+				box.draw_string(f_m, Vector2(0.0, 13.0), "[ ]", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, COL_RULE_STRONG)
 		)
 		row.add_child(box)
 		_obj_boxes[key] = box
@@ -1568,8 +1715,8 @@ func _build_gameplay_hud() -> void:
 		var rlbl := Label.new()
 		rlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		rlbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		rlbl.add_theme_font_override("font", _font_sans)
-		rlbl.add_theme_font_size_override("font_size", 15)
+		rlbl.add_theme_font_override("font", _font_mono)
+		rlbl.add_theme_font_size_override("font_size", 13)
 		rlbl.add_theme_color_override("font_color", COL_PAPER_DIM)
 		row.add_child(rlbl)
 		_obj_rows[key] = rlbl
@@ -1580,14 +1727,14 @@ func _build_gameplay_hud() -> void:
 	_dossier_code_lbl.add_theme_color_override("font_color", COL_PAPER_DIM)
 	d_vb.add_child(_dossier_code_lbl)
 
-	# 1B. MID-LEFT: Compact НИИ-07 Field Orientation Card (below Dossier, above Touch Joystick)
+	# 1B. MID-LEFT: Compact НИИ-07 Field Orientation Card (exact same width as Dossier, stacked cleanly in tl_col)
 	_tut_card = PanelContainer.new()
-	_anchor_box(_tut_card, 0.0, 0.0, 0.0, 0.0, 20.0, 316.0, 376.0, 316.0)
-	_tut_card.custom_minimum_size = Vector2(356, 0)
+	_tut_card.custom_minimum_size = Vector2(368, 0)
+	_tut_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tut_card.add_theme_stylebox_override("panel", _make_box(COL_PANEL, COL_RULE_STRONG, 2, 16, 12, 1))
-	_attach_corner_ticks(_tut_card, COL_SODIUM, 9.0, 1.0)
+	_attach_corner_ticks(_tut_card, COL_SODIUM, 8.0, 1.0)
 	_tut_card.visible = false
-	_hud_root.add_child(_tut_card)
+	tl_col.add_child(_tut_card)
 
 	var tut_vb := VBoxContainer.new()
 	tut_vb.add_theme_constant_override("separation", 8)
@@ -1656,15 +1803,15 @@ func _build_gameplay_hud() -> void:
 	)
 	tut_btns.add_child(_tut_next_btn)
 
-	# 2. TOP-CENTER: Sleek Acoustic dB Oscilloscope Instrument ONLY (+ thin Breath Bar underneath when active)
+	# 2. TOP-CENTER: Pure Animated ASCII Block Noise Meter ONLY (+ core temperature underneath when active)
 	var top_bar_wrap := CenterContainer.new()
-	_anchor_box(top_bar_wrap, 0.5, 0.0, 0.5, 0.0, -140.0, 14.0, 140.0, 74.0)
+	_anchor_box(top_bar_wrap, 0.5, 0.0, 0.5, 0.0, -184.0, 14.0, 184.0, 62.0)
 	top_bar_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(top_bar_wrap)
 
 	_top_status_bar = PanelContainer.new()
-	_top_status_bar.custom_minimum_size = Vector2(248, 48)
-	_top_bar_style = _make_box(COL_PANEL, COL_RULE_STRONG, 2, 8, 6, 1)
+	_top_status_bar.custom_minimum_size = Vector2(348, 40)
+	_top_bar_style = _make_box(COL_PANEL, COL_RULE_STRONG, 0, 8, 6, 1)
 	_top_status_bar.add_theme_stylebox_override("panel", _top_bar_style)
 	_attach_corner_ticks(_top_status_bar, COL_RULE_STRONG, 7.0, 1.0)
 	_top_status_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1676,30 +1823,30 @@ func _build_gameplay_hud() -> void:
 	_top_status_bar.add_child(top_vb)
 
 	_acoustic_scope = AcousticScopeControl.new()
-	_acoustic_scope.custom_minimum_size = Vector2(232, 42)
+	_acoustic_scope.custom_minimum_size = Vector2(332, 28)
 	_acoustic_scope.mono_font = _font_mono
 	_acoustic_scope.mono_bold = _font_mono_bold
 	top_vb.add_child(_acoustic_scope)
 
-	_breath_bar = ProgressBar.new()
-	_breath_bar.max_value = 100.0
-	_breath_bar.value = 100.0
-	_breath_bar.show_percentage = false
-	_breath_bar.custom_minimum_size = Vector2(232, 5)
-	_breath_bar.add_theme_stylebox_override("background", _make_box(COL_INK, COL_RULE, 1, 0, 0, 1))
-	_breath_bar.add_theme_stylebox_override("fill", _make_box(COL_COLD, Color.TRANSPARENT, 1, 0, 0, 0))
-	_breath_bar.visible = false
-	top_vb.add_child(_breath_bar)
+	_heat_bar = ProgressBar.new()
+	_heat_bar.max_value = 100.0
+	_heat_bar.value = 0.0
+	_heat_bar.show_percentage = false
+	_heat_bar.custom_minimum_size = Vector2(332, 8)
+	_heat_bar.add_theme_stylebox_override("background", _make_box(COL_INK, COL_RULE, 0, 0, 0, 1))
+	_heat_bar.add_theme_stylebox_override("fill", _make_box(COL_COLD, Color.TRANSPARENT, 0, 0, 0, 0))
+	_heat_bar.visible = false
+	top_vb.add_child(_heat_bar)
 
-	# 2B. TOP-CENTER THREAT / STATUS WHISPER (directly below Acoustic Oscilloscope at y = 76)
+	# 2B. TOP-CENTER THREAT / STATUS WHISPER (directly below Noise Meter at y = 66)
 	var status_wrap := CenterContainer.new()
-	_anchor_box(status_wrap, 0.0, 0.0, 1.0, 0.0, 220.0, 76.0, -220.0, 122.0)
+	_anchor_box(status_wrap, 0.0, 0.0, 1.0, 0.0, 220.0, 66.0, -220.0, 112.0)
 	status_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(status_wrap)
 
 	_status_pill = PanelContainer.new()
-	_status_pill.custom_minimum_size = Vector2(340, 40)
-	_status_pill_style = _make_box(COL_PANEL, COL_RULE_STRONG, 2, 16, 7, 1)
+	_status_pill.custom_minimum_size = Vector2(360, 40)
+	_status_pill_style = _make_box(COL_PANEL, COL_RULE_STRONG, 0, 16, 7, 1)
 	_status_pill.add_theme_stylebox_override("panel", _status_pill_style)
 	_attach_corner_ticks(_status_pill, COL_SODIUM, 7.0, 1.0)
 	_status_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1709,20 +1856,25 @@ func _build_gameplay_hud() -> void:
 	_stalker_alert_lbl = Label.new()
 	_stalker_alert_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_stalker_alert_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_stalker_alert_lbl.add_theme_font_override("font", _font_sans_bold)
-	_stalker_alert_lbl.add_theme_font_size_override("font_size", 15)
+	_stalker_alert_lbl.add_theme_font_override("font", _font_mono_bold)
+	_stalker_alert_lbl.add_theme_font_size_override("font_size", 14)
 	_stalker_alert_lbl.add_theme_color_override("font_color", COL_PAPER)
 	_status_pill.add_child(_stalker_alert_lbl)
 
-	# 3. TOP-RIGHT: Clean Static Square-Framed LoS Map ONLY
-	var tr_col := VBoxContainer.new()
-	_anchor_box(tr_col, 1.0, 0.0, 1.0, 0.0, -200.0, 14.0, -20.0, 194.0)
-	tr_col.add_theme_constant_override("separation", 0)
-	tr_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_root.add_child(tr_col)
+	# 3. TOP-RIGHT: Clean Sector Readout ONLY (no minimap or REC CAM stamp!)
+	minimap = null
+	_ascii_cctv_stamp = null
 
-	minimap = LoSMinimapControl.new()
-	tr_col.add_child(minimap)
+	_sector_lbl = Label.new()
+	_anchor_box(_sector_lbl, 1.0, 0.0, 1.0, 0.0, -440.0, 22.0, -22.0, 50.0)
+	_sector_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_sector_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_sector_lbl.uppercase = true
+	_sector_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sector_lbl.add_theme_font_override("font", _font_mono_bold)
+	_sector_lbl.add_theme_font_size_override("font_size", 13)
+	_sector_lbl.add_theme_color_override("font_color", COL_SODIUM)
+	_hud_root.add_child(_sector_lbl)
 
 	# 4. CENTER RETICLE & CLEAN CONTEXTUAL INTERACTION PROMPT (Tappable on Mobile, NO [E] Keycap)
 	_reticle_dot = ColorRect.new()
@@ -1748,7 +1900,7 @@ func _build_gameplay_hud() -> void:
 	_hud_root.add_child(_reticle_canvas)
 
 	var prompt_wrap := CenterContainer.new()
-	_anchor_box(prompt_wrap, 0.0, 0.5, 1.0, 0.5, 0.0, 28.0, 0.0, 80.0)
+	_anchor_box(prompt_wrap, 0.0, 0.5, 1.0, 0.5, 0.0, 28.0, 0.0, 108.0)
 	prompt_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(prompt_wrap)
 
@@ -1766,11 +1918,17 @@ func _build_gameplay_hud() -> void:
 	)
 	prompt_wrap.add_child(_prompt_box)
 
+	var pvb := VBoxContainer.new()
+	pvb.alignment = BoxContainer.ALIGNMENT_CENTER
+	pvb.add_theme_constant_override("separation", 4)
+	pvb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_prompt_box.add_child(pvb)
+
 	var phb := HBoxContainer.new()
 	phb.alignment = BoxContainer.ALIGNMENT_CENTER
 	phb.add_theme_constant_override("separation", 10)
 	phb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_prompt_box.add_child(phb)
+	pvb.add_child(phb)
 
 	_prompt_icon = TextureRect.new()
 	_prompt_icon.texture = AssetLibrary.get_icon("ui_hand")
@@ -1781,13 +1939,22 @@ func _build_gameplay_hud() -> void:
 	phb.add_child(_prompt_icon)
 
 	_prompt_lbl = Label.new()
-	_prompt_lbl.add_theme_font_override("font", _font_sans_bold)
-	_prompt_lbl.add_theme_font_size_override("font_size", 16)
+	_prompt_lbl.add_theme_font_override("font", _font_mono_bold)
+	_prompt_lbl.add_theme_font_size_override("font_size", 14)
 	_prompt_lbl.add_theme_color_override("font_color", COL_PAPER)
 	_prompt_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	phb.add_child(_prompt_lbl)
 
-	# 5. BOTTOM-CENTER: Toast + Equipped Readout + 5x 68px Tactical Inventory Slots (NO PC Hint Strip)
+	_prompt_dt_hint_lbl = Label.new()
+	_prompt_dt_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_prompt_dt_hint_lbl.add_theme_font_override("font", _font_mono)
+	_prompt_dt_hint_lbl.add_theme_font_size_override("font_size", 11)
+	_prompt_dt_hint_lbl.add_theme_color_override("font_color", COL_SODIUM)
+	_prompt_dt_hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_prompt_dt_hint_lbl.visible = false
+	pvb.add_child(_prompt_dt_hint_lbl)
+
+	# 5. BOTTOM-CENTER: Toast + Equipped Readout + 5x 68px Tactical ASCII Inventory Slots (NO PC Hint Strip)
 	var inv_anchor := VBoxContainer.new()
 	_anchor_box(inv_anchor, 0.5, 1.0, 0.5, 1.0, -360.0, -156.0, 360.0, -14.0)
 	inv_anchor.alignment = BoxContainer.ALIGNMENT_END
@@ -1797,22 +1964,22 @@ func _build_gameplay_hud() -> void:
 
 	_toast_plate = PanelContainer.new()
 	_toast_plate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_toast_plate.add_theme_stylebox_override("panel", _make_box(COL_INK, Color(COL_SODIUM, 0.55), 2, 14, 5, 1))
+	_toast_plate.add_theme_stylebox_override("panel", _make_box(COL_INK, Color(COL_SODIUM, 0.65), 0, 14, 5, 1))
 	_toast_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast_plate.visible = false
 	inv_anchor.add_child(_toast_plate)
 
 	_toast_lbl = Label.new()
 	_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_toast_lbl.add_theme_font_override("font", _font_sans_bold)
-	_toast_lbl.add_theme_font_size_override("font_size", 15)
+	_toast_lbl.add_theme_font_override("font", _font_mono_bold)
+	_toast_lbl.add_theme_font_size_override("font_size", 13)
 	_toast_lbl.add_theme_color_override("font_color", COL_SODIUM)
 	_toast_plate.add_child(_toast_lbl)
 
 	_held_item_lbl = Label.new()
 	_held_item_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_held_item_lbl.add_theme_font_override("font", _font_sans_bold)
-	_held_item_lbl.add_theme_font_size_override("font_size", 16)
+	_held_item_lbl.add_theme_font_override("font", _font_mono_bold)
+	_held_item_lbl.add_theme_font_size_override("font_size", 14)
 	_held_item_lbl.add_theme_color_override("font_color", COL_PAPER)
 	inv_anchor.add_child(_held_item_lbl)
 
@@ -1847,74 +2014,132 @@ func _build_gameplay_hud() -> void:
 		_slot_icons.append(ic)
 
 		var num := Label.new()
-		num.text = str(s_idx + 1)
-		num.position = Vector2(6, 3)
+		num.text = "0" + str(s_idx + 1)
+		num.position = Vector2(5, 3)
 		num.add_theme_font_override("font", _font_mono_bold)
-		num.add_theme_font_size_override("font_size", 13)
+		num.add_theme_font_size_override("font_size", 11)
 		num.add_theme_color_override("font_color", COL_PAPER_DIM)
 		sb.add_child(num)
 		_slot_nums.append(num)
 
 	# 6. MOBILE TOUCH CONTROLS:
-	#    - Left Floating Virtual Joystick (176x176, 84px travel radius, 0.88 walk ring, >= 0.90 auto-sprint)
-	#    - Double-Tap Right Side to Interact (no Interact/Sprint buttons!)
-	#    - Symmetrical 2x2 Action Cluster in natural right-thumb arc (74x74, 14px gaps, 58px right / 48px bottom margin)
-	_joy_base = Panel.new()
+	#    - Left Floating Virtual Joystick (smooth walking ONLY; Sprint is now a dedicated button!)
+	#    - Double-Tap Right Side to Interact (first 3 interactions show explicit double-tap hint)
+	#    - Right thumb controls: Sprint (primary), Crouch, Stop Cooling, Flashlight, Drop
+	#    - Top-Right Always-Accessible Live Microphone Toggle (Touch + Desktop)
+	_joy_base = Control.new()
 	_anchor_box(_joy_base, 0.0, 1.0, 0.0, 1.0, JOY_OFFSET_LEFT, JOY_OFFSET_BOTTOM - JOY_SIZE, JOY_OFFSET_LEFT + JOY_SIZE, JOY_OFFSET_BOTTOM)
 	_joy_base.custom_minimum_size = Vector2(JOY_SIZE, JOY_SIZE)
-	_joy_base.add_theme_stylebox_override("panel", _make_box(Color(COL_INK.r, COL_INK.g, COL_INK.b, 0.56), COL_RULE_STRONG, int(JOY_SIZE * 0.5), 0, 0, 1))
 	_joy_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_joy_base.draw.connect(func():
-		var c := _joy_base.size * 0.5
-		var active := (_joy_touch_idx != -1)
-		var walk_r := JOY_MAX_R * JOY_WALK_RING_RATIO
-		var walk_col := Color(COL_PAPER_DIM, 0.30 if active else 0.18)
-		_joy_base.draw_arc(c, walk_r, 0.0, TAU, 56, walk_col, 1.2, true)
-		var sprint_rim_col := COL_SODIUM.lerp(COL_SIGNAL, 0.45) if _joy_sprinting else Color(COL_PAPER_DIM, 0.34 if active else 0.22)
-		var sprint_rim_w := 2.6 if _joy_sprinting else 1.4
-		_joy_base.draw_arc(c, JOY_MAX_R + 2.0, 0.0, TAU, 64, sprint_rim_col, sprint_rim_w, true)
-		if _joy_sprinting:
-			_joy_base.draw_arc(c, JOY_MAX_R * JOY_SPRINT_RATIO, 0.0, TAU, 56, Color(COL_SIGNAL, 0.72), 1.6, true)
-		_joy_base.draw_line(c + Vector2(-10, 0), c + Vector2(10, 0), Color(COL_PAPER_DIM, 0.25), 1.0)
-		_joy_base.draw_line(c + Vector2(0, -10), c + Vector2(0, 10), Color(COL_PAPER_DIM, 0.25), 1.0)
-	)
+	_joy_base.modulate.a = .5
+	_joy_base.draw.connect(_draw_stick_hex.bind(_joy_base, false))
 	_hud_root.add_child(_joy_base)
 
-	_joy_knob = Panel.new()
+	_joy_knob = Control.new()
 	_joy_knob.custom_minimum_size = Vector2(JOY_KNOB_SIZE, JOY_KNOB_SIZE)
 	_joy_knob.position = JOY_REST_POS
-	_joy_knob.add_theme_stylebox_override("panel", _make_box(Color(COL_PAPER.r, COL_PAPER.g, COL_PAPER.b, 0.80), COL_SODIUM, int(JOY_KNOB_SIZE * 0.5), 0, 0, 1))
+	_joy_knob.draw.connect(_draw_stick_hex.bind(_joy_knob, true))
 	_joy_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_joy_base.add_child(_joy_knob)
 
-	# Symmetrical 2x2 Thumb Cluster (74x74, 14px gap, 58px right margin, 48px bottom margin)
-	_btn_breath = _make_icon_action_btn("ui_breath", Vector2(-132, -122), Vector2(74, 74), Control.PRESET_BOTTOM_RIGHT)
-	_btn_breath.button_down.connect(func():
+	# Two fixed columns with a separate utility row
+	_btn_sprint = _make_icon_action_btn("ui_run", 1, 1)
+	_btn_sprint.pressed.connect(func():
 		if player != null:
-			player.touch_holding_breath = true
-	)
-	_btn_breath.button_up.connect(func():
-		if player != null:
-			player.touch_holding_breath = false
+			SynthAudio.play_2d("ui_click", -9.0)
+			player.toggle_touch_sprint()
 	)
 
-	_btn_crouch = _make_icon_action_btn("ui_crouch", Vector2(-220, -122), Vector2(74, 74), Control.PRESET_BOTTOM_RIGHT)
+	_btn_crouch = _make_icon_action_btn("ui_crouch", 0, 1)
 	_btn_crouch.pressed.connect(func():
 		if player != null:
 			player.toggle_crouch()
 	)
 
-	_btn_flashlight = _make_icon_action_btn("ui_flashlight", Vector2(-132, -210), Vector2(74, 74), Control.PRESET_BOTTOM_RIGHT)
+	_btn_fan = _make_icon_action_btn("ui_breath", 1, 0)
+	_btn_fan.button_down.connect(func():
+		if player != null:
+			player.touch_cooling_off = true
+	)
+	_btn_fan.button_up.connect(func():
+		if player != null:
+			player.touch_cooling_off = false
+	)
+
+	_btn_flashlight = _make_icon_action_btn("ui_flashlight", 0, -1)
 	_btn_flashlight.pressed.connect(func():
 		if player != null:
 			player.toggle_flashlight()
 	)
 
-	_btn_drop = _make_icon_action_btn("ui_drop", Vector2(-220, -210), Vector2(74, 74), Control.PRESET_BOTTOM_RIGHT)
+	_btn_drop = _make_icon_action_btn("ui_drop", 0, 0)
 	_btn_drop.pressed.connect(func():
 		if player != null:
 			player.drop_or_throw_equipped()
 	)
+
+	# Touch pairs the flashlight and radio below the room name. Desktop keeps a standalone mic.
+	_btn_mic_hud = Button.new()
+	_btn_mic_hud.custom_minimum_size = ACTION_SIZE
+	_apply_touch_btn_highlight(_btn_mic_hud, false, COL_PHOSPHOR)
+	_btn_mic_hud.button_down.connect(func():
+		if SaveState != null and SaveState.mic_mode == SaveState.MIC_PTT:
+			AcousticBus.ptt_held = true
+	)
+	_btn_mic_hud.button_up.connect(func():
+		if SaveState != null and SaveState.mic_mode == SaveState.MIC_PTT:
+			AcousticBus.ptt_held = false
+	)
+	_btn_mic_hud.pressed.connect(func():
+		if SaveState == null:
+			return
+		if SaveState.mic_mode != SaveState.MIC_PTT:
+			SynthAudio.play_2d("ui_click", -7.0)
+			AcousticBus.toggle_quick_mic()
+	)
+	_btn_mic_hud.hidden.connect(_release_mic)
+	_btn_mic_hud.draw.connect(_draw_mic_meter)
+	_hud_root.add_child(_btn_mic_hud)
+
+	_mic_hud_icon = TextureRect.new()
+	_mic_hud_icon.texture = AssetLibrary.get_icon("ui_mic_off")
+	_mic_hud_icon.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_mic_hud_icon.offset_left = 12
+	_mic_hud_icon.offset_top = 7
+	_mic_hud_icon.offset_right = -12
+	_mic_hud_icon.offset_bottom = -17
+	_mic_hud_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_mic_hud_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_mic_hud_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_btn_mic_hud.add_child(_mic_hud_icon)
+
+	# Keep legacy _btn_ptt hidden so mic is unified in _btn_mic_hud
+	_btn_ptt = Button.new()
+	_btn_ptt.visible = false
+	_hud_root.add_child(_btn_ptt)
+
+	# Spectator Mode Bar (shown at bottom-center when permanently eliminated in Co-op)
+	var spec_wrap := CenterContainer.new()
+	_anchor_box(spec_wrap, 0.0, 1.0, 1.0, 1.0, 0.0, -96.0, 0.0, -24.0)
+	spec_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(spec_wrap)
+
+	_spectator_bar = PanelContainer.new()
+	_spectator_bar.add_theme_stylebox_override("panel", _make_box(COL_PANEL, COL_COLD, 4, 16, 10, 1))
+	_attach_corner_ticks(_spectator_bar, COL_COLD, 7.0, 1.0)
+	_spectator_bar.visible = false
+	spec_wrap.add_child(_spectator_bar)
+
+	_btn_spectate_next = Button.new()
+	_btn_spectate_next.custom_minimum_size = Vector2(210, 42)
+	_style_button(_btn_spectate_next, false, false)
+	_btn_spectate_next.add_theme_font_override("font", _font_mono_bold)
+	_btn_spectate_next.add_theme_font_size_override("font_size", 14)
+	_btn_spectate_next.pressed.connect(func():
+		SynthAudio.play_2d("ui_click", -6.0)
+		spectate_next_requested.emit()
+	)
+	_spectator_bar.add_child(_btn_spectate_next)
 
 	# Double-tap visual confirmation ripple
 	_tap_ripple_ctrl = Control.new()
@@ -1931,6 +2156,8 @@ func _build_gameplay_hud() -> void:
 	)
 	_hud_root.add_child(_tap_ripple_ctrl)
 
+	for key in [_btn_pause, _btn_dossier, _btn_spectate_next, _btn_mic_hud, _btn_sprint, _btn_crouch, _btn_fan, _btn_drop, _btn_flashlight] + _slot_btns:
+		key.modulate.a = .5
 	_is_touch_device = OS.get_name() == "Android" or DisplayServer.is_touchscreen_available()
 	_set_touch_controls_visible(_is_touch_device)
 
@@ -1942,35 +2169,56 @@ func _toggle_dossier_pinned() -> void:
 	if _dossier_card.visible:
 		_tween_pop_in(_dossier_card, 0.98, 0.90, 0.16)
 	_style_button(_btn_dossier, false, _dossier_pinned)
-	_btn_dossier.add_theme_font_size_override("font_size", 16)
+	_btn_dossier.add_theme_font_size_override("font_size", 15)
 	advance_tutorial_if_step(4)
 
 
 func _set_touch_controls_visible(vis: bool) -> void:
 	_touch_controls_visible = vis
-	for w in [_joy_base, _btn_breath, _btn_flashlight, _btn_crouch]:
+	var is_spec := (player != null and player.is_dead)
+	var eff := vis and not is_spec
+	for w in [_joy_base, _btn_sprint, _btn_fan, _btn_flashlight, _btn_crouch]:
 		if w != null:
-			w.visible = vis
-	if _btn_drop != null:
-		var has_item := (player != null and not player.get_equipped_item().is_empty())
-		_btn_drop.visible = vis and has_item
+			w.visible = eff
+	if _btn_mic_hud != null:
+		_btn_mic_hud.visible = not is_spec
+		if eff:
+			_position_action(_btn_mic_hud, 1, -1)
+		else:
+			_anchor_box(_btn_mic_hud, 1, 0, 1, 0, -112, 58, -28, 142)
+	_sync_drop_button()
+	if _btn_ptt != null:
+		_btn_ptt.visible = false
 
 
-func _make_icon_action_btn(icon_id: String, pos: Vector2, sz: Vector2, preset: Control.LayoutPreset) -> Button:
+func _sync_drop_button() -> void:
+	if _btn_drop == null:
+		return
+	_btn_drop.visible = _touch_controls_visible and player != null and not player.is_dead
+	var empty := player == null or player.get_equipped_item().is_empty()
+	_btn_drop.disabled = empty
+	_btn_drop.modulate = Color(.55,.55,.55,.5) if empty else Color(1,1,1,.5)
+
+
+func _position_action(b: Button, column: int, row: int) -> void:
+	var anchor_y := 0.0 if row < 0 else 1.0
+	var pos := THUMB_ORIGIN + Vector2(column, row) * ACTION_PITCH
+	if row < 0:
+		pos = Vector2(-212 + column * ACTION_PITCH, 62)
+	_anchor_box(b, 1, anchor_y, 1, anchor_y, pos.x, pos.y, pos.x + ACTION_SIZE.x, pos.y + ACTION_SIZE.y)
+	b.custom_minimum_size = ACTION_SIZE
+
+
+func _make_icon_action_btn(icon_id: String, column: int, row: int) -> Button:
 	var b := Button.new()
-	b.set_anchors_preset(preset)
-	b.offset_left = pos.x
-	b.offset_top = pos.y
-	b.offset_right = pos.x + sz.x
-	b.offset_bottom = pos.y + sz.y
-	b.custom_minimum_size = sz
+	_position_action(b, column, row)
 	_apply_touch_btn_highlight(b, false, COL_SODIUM)
 	_hud_root.add_child(b)
 
 	var tr := TextureRect.new()
 	tr.texture = AssetLibrary.get_icon(icon_id)
 	tr.set_anchors_preset(Control.PRESET_FULL_RECT)
-	var pad := 14
+	var pad := int(round(ACTION_SIZE.x * 0.13))
 	tr.offset_left = pad
 	tr.offset_top = pad
 	tr.offset_right = -pad
@@ -1985,18 +2233,23 @@ func _make_icon_action_btn(icon_id: String, pos: Vector2, sz: Vector2, preset: C
 func _apply_touch_btn_highlight(b: Button, active: bool, active_col: Color, idle_border_col: Color = COL_RULE_STRONG) -> void:
 	if b == null:
 		return
-	var state_key := "%s_%s_%s" % [str(active), active_col.to_html(false), idle_border_col.to_html(true)]
-	if str(b.get_meta("hl_key", "")) == state_key:
+	var state_key := [active, active_col, idle_border_col]
+	if b.get_meta("hl_key", []) == state_key:
 		return
 	b.set_meta("hl_key", state_key)
-	var bg := Color(active_col.r * 0.24, active_col.g * 0.24, active_col.b * 0.24, 0.90) if active else Color(COL_PANEL.r, COL_PANEL.g, COL_PANEL.b, 0.88)
-	var brd := active_col if active else idle_border_col
-	var rad := 6
-	b.add_theme_stylebox_override("normal", _make_box(bg, brd, rad, 6, 6, 1))
-	b.add_theme_stylebox_override("hover", _make_box(COL_PANEL_HI, active_col, rad, 6, 6, 1))
-	b.add_theme_stylebox_override("pressed", _make_box(Color(active_col, 0.35), active_col, rad, 6, 6, 1))
-	b.add_theme_stylebox_override("focus", _make_box(bg, active_col, rad, 6, 6, 1))
-	_attach_corner_ticks(b, active_col if active else idle_border_col, 7.0, 1.5)
+	var bg := active_col.darkened(.72) if active else COL_PANEL
+	for mode in ["normal", "hover", "pressed", "focus"]:
+		var lit: bool = active or mode != "normal"
+		var plate := _make_box(active_col.darkened(.55) if mode == "pressed" else bg, active_col if lit else idle_border_col, 0, 0, 0, 2 if lit else 1)
+		b.add_theme_stylebox_override(mode, plate)
+	b.add_theme_stylebox_override("disabled", b.get_theme_stylebox("normal"))
+	b.set_meta("lamp", active_col if active else COL_PAPER_DIM)
+	if b != _btn_mic_hud and not b.has_meta("lamp_draw"):
+		b.set_meta("lamp_draw", true)
+		b.draw.connect(func():
+			b.draw_rect(Rect2(b.size.x*.38, b.size.y-7, b.size.x*.24, 3), b.get_meta("lamp"))
+		)
+	b.queue_redraw()
 
 
 func _build_safe_keypad_modal() -> void:
@@ -2118,22 +2371,68 @@ func close_safe_modal() -> void:
 			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 
+func _make_mic_button() -> Button:
+	var button := Button.new()
+	button.custom_minimum_size = Vector2(0, 48)
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_style_button(button, false, false)
+	button.add_theme_font_size_override("font_size", 16)
+	button.draw.connect(func():
+		if SaveState.mic_mode != SaveState.MIC_OFF and AcousticBus != null and AcousticBus.mic_available:
+			var lvl := clampf(AcousticBus.mic_level, 0.0, 1.0)
+			var w := maxf(4.0, (button.size.x - 16.0) * lvl)
+			var bar_col := COL_SIGNAL if lvl > AcousticBus.VOICE_ALERT_LEVEL else COL_PHOSPHOR
+			button.draw_rect(Rect2(8.0, button.size.y - 5.0, button.size.x - 16.0, 3.0), Color(COL_RULE, 0.7), true)
+			button.draw_rect(Rect2(8.0, button.size.y - 5.0, w, 3.0), bar_col, true)
+	)
+	button.pressed.connect(func():
+		SynthAudio.play_2d("ui_click", -5.0)
+		SaveState.mic_mode = SaveState.MIC_OFF if AcousticBus.mic_permission_denied else (SaveState.mic_mode + 1) % 3
+		SaveState.save_profile()
+		refresh_texts()
+	)
+	return button
+
+
 func _build_pause_and_end_modals() -> void:
 	var modal_style := _make_box(COL_PANEL, COL_RULE_STRONG, 3, 26, 24, 1)
 
 	_pause_modal = PanelContainer.new()
 	_pause_modal.theme = _theme
-	_anchor_box(_pause_modal, 0.5, 0.5, 0.5, 0.5, -196.0, -160.0, 196.0, 160.0)
-	_pause_modal.custom_minimum_size = Vector2(392, 320)
+	_anchor_box(_pause_modal, 0.5, 0.5, 0.5, 0.5, -450.0, -160.0, 450.0, 160.0)
+	_pause_modal.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_pause_modal.add_theme_stylebox_override("panel", modal_style)
 	_attach_corner_ticks(_pause_modal, COL_SODIUM, 11.0, 1.0)
 	_pause_modal.visible = false
 	add_child(_pause_modal)
 
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 24)
+	_pause_modal.add_child(columns)
 	var pv := VBoxContainer.new()
+	pv.custom_minimum_size.x = 320
 	pv.alignment = BoxContainer.ALIGNMENT_CENTER
 	pv.add_theme_constant_override("separation", 12)
-	_pause_modal.add_child(pv)
+	columns.add_child(pv)
+	var rule := ColorRect.new()
+	rule.custom_minimum_size.x = 1
+	rule.color = COL_RULE
+	columns.add_child(rule)
+	var audio := VBoxContainer.new()
+	audio.alignment = BoxContainer.ALIGNMENT_CENTER
+	audio.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	audio.add_theme_constant_override("separation", 10)
+	columns.add_child(audio)
+	_pause_voice_title = Label.new()
+	_pause_voice_title.uppercase = true
+	_pause_voice_title.add_theme_font_override("font", _font_display)
+	_pause_voice_title.add_theme_font_size_override("font_size", 24)
+	_pause_voice_title.add_theme_color_override("font_color", COL_PAPER)
+	audio.add_child(_pause_voice_title)
+	_pause_mic_mode = _make_mic_button()
+	audio.add_child(_pause_mic_mode)
+	_pause_voice = VoiceSettings.new(true)
+	audio.add_child(_pause_voice)
 
 	_pause_title_lbl = Label.new()
 	_pause_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2156,6 +2455,22 @@ func _build_pause_and_end_modals() -> void:
 		resume_requested.emit()
 	)
 	pv.add_child(_btn_resume)
+
+	_btn_pause_invite = Button.new()
+	_btn_pause_invite.custom_minimum_size = Vector2(0, 48)
+	_style_button(_btn_pause_invite, false, false)
+	_btn_pause_invite.add_theme_color_override("font_color", COL_PHOSPHOR)
+	_btn_pause_invite.visible = false
+	_btn_pause_invite.pressed.connect(func():
+		if NetRelay.room_code.is_empty():
+			return
+		var msg := AndroidDevice.build_invite_message(NetRelay.room_code, "", Loc.current_lang)
+		if DisplayServer.get_name() != "headless":
+			DisplayServer.clipboard_set(msg)
+		AndroidDevice.share_text(Loc.t("GAME_TITLE"), msg)
+		show_toast(Loc.t("TOAST_INVITE_SHARED") % NetRelay.room_code)
+	)
+	pv.add_child(_btn_pause_invite)
 
 	_btn_restart = Button.new()
 	_btn_restart.custom_minimum_size = Vector2(0, 50)
@@ -2246,19 +2561,18 @@ func _reset_chase_panic_fx() -> void:
 
 func show_main_menu() -> void:
 	_menu_root.visible = true
+	_transmission = 0
+	_radio_wait = 0.0
+	_radio_text()
 	_hud_root.visible = false
 	_safe_modal.visible = false
 	_pause_modal.visible = false
 	_end_modal.visible = false
 	_modal_scrim.visible = false
 	_black_curtain.visible = false
-	_jumpscare_flash_timer = 0.0
-	_jumpscare_overlay.visible = false
 	_wakeup_timer = 0.0
 	_wakeup_overlay.visible = false
-	_blood_vig_alpha = 0.0
-	_blood_vignette.modulate.a = 0.0
-	_blood_vignette.visible = false
+	_set_visor_damage(0.0)
 	_reset_chase_panic_fx()
 	_tut_active = false
 	_tut_step = 0
@@ -2266,19 +2580,34 @@ func show_main_menu() -> void:
 	_danger_overlay.color.a = 0.0
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_refresh_record_readout()
-	_refresh_coop_ui()
+	_card_coop.refresh_texts()
+	_sync_menu_mic()
+
+
+func _sync_menu_mic() -> void:
+	if not _menu_root.visible:
+		return
+	if _card_settings.visible:
+		AcousticBus.set_context(AcousticBus.Context.TEST)
+	elif _card_coop.visible and not NetRelay.room_code.is_empty():
+		AcousticBus.set_context(AcousticBus.Context.LOBBY)
+	else:
+		AcousticBus.set_context(AcousticBus.Context.IDLE)
 
 
 func show_gameplay_hud() -> void:
+	_black_curtain.visible = false
 	_menu_root.visible = false
 	_hud_root.visible = true
+	_btn_mic_hud.visible = true
+	AcousticBus.set_context(AcousticBus.Context.MATCH)
+	if _ascii_cctv_stamp != null:
+		_ascii_cctv_stamp.match_sec = 0.0
 	_safe_modal.visible = false
 	_pause_modal.visible = false
 	_end_modal.visible = false
 	_modal_scrim.visible = false
-	_blood_vig_alpha = 0.0
-	_blood_vignette.modulate.a = 0.0
-	_blood_vignette.visible = false
+	_set_visor_damage(0.0)
 	_reset_chase_panic_fx()
 	_wakeup_timer = 0.0
 	_wakeup_overlay.visible = false
@@ -2286,7 +2615,7 @@ func show_gameplay_hud() -> void:
 	_dossier_peek_timer = 4.0
 	_dossier_card.visible = true
 	_style_button(_btn_dossier, false, false)
-	_btn_dossier.add_theme_font_size_override("font_size", 16)
+	_btn_dossier.add_theme_font_size_override("font_size", 15)
 	_update_sector_label()
 	if DisplayServer.get_name() != "headless" and OS.get_name() != "Android":
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
@@ -2302,7 +2631,7 @@ func _update_sector_label() -> void:
 	if _sector_lbl == null:
 		return
 	if _sector_text.is_empty():
-		_sector_lbl.text = _tr_or("SECTOR_DEFAULT", "НИИ-07 · КАРАНТИННЫЙ ЭТАЖ", "NII-07 · QUARANTINE FLOOR")
+		_sector_lbl.text = _tr_or("SECTOR_DEFAULT", "НИИ-07 / КАРАНТИННЫЙ ЭТАЖ", "NII-07 / QUARANTINE FLOOR")
 	else:
 		_sector_lbl.text = _sector_text
 
@@ -2311,6 +2640,12 @@ func toggle_pause_modal(open: bool) -> void:
 	_pause_modal.visible = open
 	_modal_scrim.visible = open or _safe_modal.visible or _end_modal.visible
 	if open:
+		_release_mic()
+		if _btn_pause_invite != null:
+			var has_room := not NetRelay.room_code.is_empty()
+			_btn_pause_invite.visible = has_room
+			if has_room:
+				_btn_pause_invite.text = Loc.t("PAUSE_INVITE_BTN") % NetRelay.room_code
 		_tween_pop_in(_pause_modal, 0.96, 0.88, 0.18)
 	if player != null:
 		player.controls_enabled = not open
@@ -2323,22 +2658,50 @@ func toggle_pause_modal(open: bool) -> void:
 func show_cage_curtain(visible_flag: bool) -> void:
 	_black_curtain.visible = visible_flag
 	if visible_flag:
-		_jumpscare_flash_timer = 0.0
-		_jumpscare_overlay.visible = false
 		_reset_chase_panic_fx()
 		_curtain_title.text = Loc.t("CAGE_TRANSITION_TITLE")
 		_curtain_sub.text = ""
 		_curtain_sub.visible = false
-		_tween_pop_in(_black_curtain, 1.0, 0.86, 0.28)
+		_tween_pop_in(_curtain_title, 1.0, 0.0, 0.28)
+
+
+func show_loading_curtain(visible_flag: bool) -> void:
+	_black_curtain.visible = visible_flag
+	if visible_flag:
+		_curtain_title.text = "ЗАГРУЗКА НИИ-07…" if Loc.current_lang == "ru" else "LOADING NII-07…"
+		_curtain_sub.text = ""
+		_curtain_sub.visible = false
+		_curtain_title.modulate.a = 1.0
+		_curtain_title.scale = Vector2.ONE
 
 
 func _process(delta: float) -> void:
-	if _jumpscare_flash_timer > 0.0:
-		_jumpscare_flash_timer = maxf(0.0, _jumpscare_flash_timer - delta)
-		if _jumpscare_flash_timer <= 0.0:
-			_jumpscare_overlay.visible = false
-		else:
-			_jumpscare_overlay.queue_redraw()
+	var rm := _get_reduce_motion()
+	var fx_tension := clampf(_chase_intensity * lerpf(0.35, 1.0, _chase_prox), 0.0, 1.0)
+	if _post_fx_mat != null:
+		if not rm:
+			_post_fx_time += delta
+		_post_fx_mat.set_shader_parameter("time_sec", _post_fx_time)
+		_post_fx_mat.set_shader_parameter("tension", fx_tension)
+		_post_fx_mat.set_shader_parameter("reduce_motion", 1.0 if rm else 0.0)
+
+	# Animated ASCII Glitch UI tick (menu banner wave, global micro-tears, CCTV stamp)
+	var glitch_drive := maxf(fx_tension, clampf(AcousticBus.current_noise_level * 0.65, 0.0, 0.60) if _hud_root != null and _hud_root.visible else 0.0)
+	if _ascii_glitch_overlay != null:
+		_ascii_glitch_overlay.tick(delta, glitch_drive, rm)
+	if _ascii_cctv_stamp != null and _hud_root != null and _hud_root.visible:
+		_ascii_cctv_stamp.tick(delta, glitch_drive, rm)
+	if _menu_root.visible:
+		_radio_wait = maxf(0.0, _radio_wait - delta)
+		_signal_time += delta
+		_signal_accum += delta
+		if not rm and _signal_accum >= 0.05:
+			_signal_accum = 0.0
+			_radio.queue_redraw()
+		if _card_settings != null and _card_settings.visible and _btn_mic_mode != null and SaveState.mic_mode != SaveState.MIC_OFF:
+			_btn_mic_mode.queue_redraw()
+	elif _pause_modal.visible and SaveState.mic_mode != SaveState.MIC_OFF:
+		_pause_mic_mode.queue_redraw()
 
 	if _wakeup_timer > 0.0:
 		_wakeup_timer = maxf(0.0, _wakeup_timer - delta)
@@ -2414,58 +2777,6 @@ func _draw_wakeup_overlay() -> void:
 		_wakeup_overlay.draw_rect(Rect2(sz.x - side_w, 0, side_w, sz.y), side_col, true)
 
 
-func play_jumpscare_flash(duration: float = 0.85) -> void:
-	_jumpscare_flash_duration = maxf(0.1, duration)
-	_jumpscare_flash_timer = _jumpscare_flash_duration
-	_jumpscare_overlay.visible = true
-	_jumpscare_overlay.queue_redraw()
-
-
-func _draw_jumpscare_overlay() -> void:
-	if _jumpscare_flash_timer <= 0.0:
-		return
-	var sz := _jumpscare_overlay.size
-	if sz.x < 8.0 or sz.y < 8.0:
-		return
-	var norm_t := clampf(1.0 - (_jumpscare_flash_timer / _jumpscare_flash_duration), 0.0, 1.0)
-	var fade := clampf(_jumpscare_flash_timer / maxf(0.18, _jumpscare_flash_duration * 0.45), 0.0, 1.0)
-	var rm := _get_reduce_motion()
-
-	if rm:
-		var pulse := sin(norm_t * PI)
-		_jumpscare_overlay.draw_rect(Rect2(Vector2.ZERO, sz), Color(COL_SIGNAL.r, COL_SIGNAL.g, COL_SIGNAL.b, 0.34 * pulse), true)
-		var border_t := clampf(minf(sz.x, sz.y) * 0.10, 24.0, 96.0)
-		var vig := Color(COL_INK.r, COL_INK.g, COL_INK.b, 0.72 * pulse)
-		_jumpscare_overlay.draw_rect(Rect2(0, 0, sz.x, border_t), vig, true)
-		_jumpscare_overlay.draw_rect(Rect2(0, sz.y - border_t, sz.x, border_t), vig, true)
-		_jumpscare_overlay.draw_rect(Rect2(0, border_t, border_t, sz.y - border_t * 2.0), vig, true)
-		_jumpscare_overlay.draw_rect(Rect2(sz.x - border_t, border_t, border_t, sz.y - border_t * 2.0), vig, true)
-		return
-
-	var strobe_wave := 0.5 + 0.5 * sin(norm_t * PI * 14.0)
-	var flash_a := (0.42 * strobe_wave + 0.16) * fade
-	_jumpscare_overlay.draw_rect(Rect2(Vector2.ZERO, sz), Color(COL_SIGNAL.r, COL_SIGNAL.g, COL_SIGNAL.b, flash_a), true)
-
-	var vig_h := sz.y * 0.14
-	var vig_w := sz.x * 0.09
-	var vig_col := Color(COL_INK.r, COL_INK.g, COL_INK.b, 0.86 * fade)
-	_jumpscare_overlay.draw_rect(Rect2(0, 0, sz.x, vig_h), vig_col, true)
-	_jumpscare_overlay.draw_rect(Rect2(0, sz.y - vig_h, sz.x, vig_h), vig_col, true)
-	_jumpscare_overlay.draw_rect(Rect2(0, vig_h, vig_w, sz.y - vig_h * 2.0), vig_col, true)
-	_jumpscare_overlay.draw_rect(Rect2(sz.x - vig_w, vig_h, vig_w, sz.y - vig_h * 2.0), vig_col, true)
-
-	var phase := int(floor(norm_t * 26.0))
-	for i in range(10):
-		var y_frac := fmod(float((i * 37 + phase * 19) % 97) / 97.0, 1.0)
-		var bar_y := y_frac * sz.y
-		var bar_h := 2.0 + float((i + phase) % 3) * 2.0
-		var x_shift := float(((i * 13 + phase * 7) % 21) - 10) * 2.5
-		var c_sig := Color(COL_SIGNAL.r, COL_SIGNAL.g, COL_SIGNAL.b, 0.52 * fade)
-		var c_cld := Color(COL_COLD.r, COL_COLD.g, COL_COLD.b, 0.34 * fade)
-		_jumpscare_overlay.draw_rect(Rect2(maxf(0.0, x_shift), bar_y, sz.x * 0.92, bar_h), c_sig, true)
-		_jumpscare_overlay.draw_rect(Rect2(maxf(0.0, -x_shift), bar_y + bar_h, sz.x * 0.88, 1.5), c_cld, true)
-
-
 func is_tutorial_active() -> bool:
 	return _tut_active
 
@@ -2521,7 +2832,34 @@ func _refresh_tutorial_card() -> void:
 	_tut_next_btn.text = Loc.t("TUT_DONE" if clamped_step >= 4 else "TUT_NEXT")
 
 
-func show_end_screen(victory: bool, elapsed_sec: float) -> void:
+func set_spectator_target(ally_name: String) -> void:
+	_spectate_target_name = ally_name
+	var is_spec := not ally_name.is_empty()
+	if _spectator_bar != null:
+		_spectator_bar.visible = is_spec
+	if _btn_spectate_next != null:
+		_btn_spectate_next.text = Loc.t("SPECTATE_NEXT_BTN")
+	if is_spec:
+		AcousticBus.set_context(AcousticBus.Context.IDLE)
+		_set_touch_controls_visible(_touch_controls_visible)
+		set_aim_prompt("")
+		for sb in _slot_btns:
+			if sb != null:
+				sb.visible = false
+		if _held_item_lbl != null:
+			_held_item_lbl.visible = false
+	else:
+		for sb in _slot_btns:
+			if sb != null:
+				sb.visible = true
+		if _held_item_lbl != null:
+			_held_item_lbl.visible = true
+		_set_touch_controls_visible(_touch_controls_visible)
+
+
+func show_end_screen(victory: bool, elapsed_sec: float, squad_wiped: bool = false) -> void:
+	set_spectator_target("")
+	AcousticBus.set_context(AcousticBus.Context.IDLE)
 	_end_modal.visible = true
 	_modal_scrim.visible = true
 	if _tut_card != null:
@@ -2541,14 +2879,15 @@ func show_end_screen(victory: bool, elapsed_sec: float) -> void:
 		_end_title_lbl.text = Loc.t("GAMEOVER_TITLE")
 		_end_title_lbl.add_theme_color_override("font_color", COL_SIGNAL)
 		_set_corner_tick_color(_end_modal, COL_SIGNAL)
-		_end_sub_lbl.text = Loc.t("GAMEOVER_SUB")
+		_end_sub_lbl.text = Loc.t("GAMEOVER_SQUAD_SUB" if squad_wiped else "GAMEOVER_SUB")
 	_tween_pop_in(_end_modal, 0.96, 0.88, 0.22)
 
 
 func update_objectives(planks_done: bool, cable_done: bool, power_done: bool, padlock_done: bool) -> void:
 	var prev_count := _seals_done_count
+	_obj_done_flags = [planks_done, cable_done, power_done, padlock_done]
 	_seals_done_count = int(planks_done) + int(cable_done) + int(power_done) + int(padlock_done)
-	_btn_dossier.text = "  %s" % (Loc.t("DOSSIER_BTN") % _seals_done_count)
+	_btn_dossier.text = Loc.t("DOSSIER_BTN") % _seals_done_count
 
 	if _seals_done_count >= 4:
 		_obj_header_lbl.text = Loc.t("OBJ_OPEN_EXIT")
@@ -2590,10 +2929,17 @@ func set_aim_prompt(text: String) -> void:
 	if text.is_empty():
 		_prompt_box.visible = false
 		_reticle_active = false
+		if _prompt_dt_hint_lbl != null:
+			_prompt_dt_hint_lbl.visible = false
 	else:
 		_prompt_lbl.text = text
 		_prompt_box.visible = true
 		_reticle_active = true
+		if _prompt_dt_hint_lbl != null:
+			var show_dt := (_touch_controls_visible or _is_touch_device) and SaveState != null and SaveState.double_tap_hints_done < 3
+			_prompt_dt_hint_lbl.visible = show_dt
+			if show_dt:
+				_prompt_dt_hint_lbl.text = Loc.t("PROMPT_DOUBLETAP_HINT") % mini(3, SaveState.double_tap_hints_done + 1)
 
 
 func show_toast(msg: String) -> void:
@@ -2633,8 +2979,7 @@ func refresh_inventory_bar() -> void:
 	else:
 		_held_item_lbl.text = Loc.t("ITEM_" + eq)
 
-	if _btn_drop != null:
-		_btn_drop.visible = _touch_controls_visible and not eq.is_empty()
+	_sync_drop_button()
 
 	if _dossier_code_lbl != null and not player.known_safe_code.is_empty():
 		_dossier_code_lbl.text = Loc.t("SAFE_KNOWN_CODE") % player.known_safe_code
@@ -2643,11 +2988,13 @@ func refresh_inventory_bar() -> void:
 
 func _switch_menu_card(which: String) -> void:
 	_active_menu_tab = which
+	menu_noise.emit()
 	SynthAudio.play_2d("ui_click", -5.0)
 	_card_solo.visible = (which == "solo")
 	_card_coop.visible = (which == "coop")
 	_card_settings.visible = (which == "settings")
 	_card_how.visible = (which == "how")
+	_sync_menu_mic()
 	_style_nav_switch(_btn_nav_solo, which == "solo")
 	_style_nav_switch(_btn_nav_coop, which == "coop")
 	_style_nav_switch(_btn_nav_settings, which == "settings")
@@ -2658,6 +3005,7 @@ func _switch_menu_card(which: String) -> void:
 		active_card = _card_solo
 	elif which == "coop":
 		active_card = _card_coop
+		_card_coop.open_browser()
 	elif which == "settings":
 		active_card = _card_settings
 	elif which == "how":
@@ -2674,6 +3022,9 @@ func _refresh_diff_buttons() -> void:
 		var btn := _diff_btns[i]
 		btn.text = Loc.t(keys[i])
 		_style_button(btn, false, sel)
+		if sel:
+			btn.add_theme_stylebox_override("normal", _make_box(Color("2f1c15"), Color("cc5839")))
+			btn.add_theme_color_override("font_color", Color("ffb68b"))
 		for st_name in ["normal", "hover", "pressed", "focus"]:
 			var sb := btn.get_theme_stylebox(st_name)
 			if sb is StyleBoxFlat:
@@ -2698,120 +3049,27 @@ func _refresh_record_readout() -> void:
 		_record_lbl.add_theme_color_override("font_color", COL_PHOSPHOR)
 		_set_corner_tick_color(_record_plate, COL_PHOSPHOR)
 	else:
-		_record_lbl.text = "НИИ-07 · ПОБЕГОВ: 0" if Loc.current_lang == "ru" else "NII-07 · ESCAPES: 0"
+		_record_lbl.text = "ПОБЕГОВ: 0" if Loc.current_lang == "ru" else "ESCAPES: 0"
 		_record_lbl.add_theme_color_override("font_color", COL_SODIUM)
 		_set_corner_tick_color(_record_plate, Color(COL_SODIUM, 0.65))
 
 
-func _normalize_relay_url(raw: String) -> String:
-	var trimmed := raw.strip_edges()
-	var lower := trimmed.to_lower()
-	if lower.begins_with("https://"):
-		return "wss://" + trimmed.substr(8)
-	if lower.begins_with("http://"):
-		return "ws://" + trimmed.substr(7)
-	return trimmed
-
-
-func _apply_normalized_relay_url(raw: String, update_field: bool) -> void:
-	var norm := _normalize_relay_url(raw)
-	if update_field and _relay_input != null and _relay_input.text != norm:
-		_relay_input.text = norm
-		_relay_input.caret_column = norm.length()
-	var low := norm.to_lower()
-	if low.begins_with("ws://") or low.begins_with("wss://"):
-		SaveState.relay_url = norm
-		if update_field:
-			SaveState.save_profile()
-
-
-func _on_relay_error(err_code: String, detail: String = "") -> void:
-	var low := err_code.to_lower()
-	if low.contains("not_found") or low.contains("not found") or low == "missing":
-		_coop_error_msg = Loc.t("COOP_ERR_NOT_FOUND")
-	elif low.contains("full"):
-		_coop_error_msg = Loc.t("COOP_ERR_FULL")
-	elif low.contains("unreachable") or low.contains("timeout") or low.contains("connect") or low.contains("closed"):
-		_coop_error_msg = Loc.t("COOP_ERR_UNREACHABLE")
-	elif not detail.is_empty():
-		_coop_error_msg = Loc.t("COOP_ERR_GENERIC") % detail
-	else:
-		_coop_error_msg = Loc.t("COOP_ERR_GENERIC") % err_code
-	_coop_conn_status = "error"
-	_refresh_coop_ui()
-
-
-func _on_relay_connection_status(status: String) -> void:
-	var low := status.to_lower()
-	if low == "connected" or low == "open":
-		_coop_error_msg = ""
-		_coop_conn_status = "connected"
-	elif low == "connecting":
-		_coop_error_msg = ""
-		_coop_conn_status = "connecting"
-	elif low == "error" or low == "failed" or low == "unreachable":
-		_coop_conn_status = "error"
-		if _coop_error_msg.is_empty():
-			_coop_error_msg = Loc.t("COOP_ERR_UNREACHABLE")
-	else:
-		_coop_conn_status = ""
-	_refresh_coop_ui()
-
-
-func _refresh_coop_ui() -> void:
-	if _coop_status_lbl == null:
-		return
-	if not NetRelay.room_code.is_empty():
-		var role := Loc.t("ROLE_HOST") if NetRelay.is_host else Loc.t("ROLE_CLIENT")
-		_coop_status_lbl.text = Loc.t("COOP_ROOM_STATUS_ACTIVE") % [NetRelay.room_code, NetRelay.get_squad_size(), role]
-		_coop_status_lbl.add_theme_color_override("font_color", COL_PHOSPHOR)
-		_btn_launch_coop.disabled = not NetRelay.is_host
-		_btn_launch_coop.text = Loc.t("COOP_START_MATCH") if NetRelay.is_host else Loc.t("COOP_WAITING_HOST")
-	elif not _coop_error_msg.is_empty():
-		_coop_status_lbl.text = _coop_error_msg
-		_coop_status_lbl.add_theme_color_override("font_color", COL_SIGNAL)
-		_btn_launch_coop.disabled = true
-		_btn_launch_coop.text = Loc.t("COOP_START_MATCH")
-	elif _coop_conn_status == "connecting":
-		_coop_status_lbl.text = Loc.t("COOP_STATUS_CONNECTING")
-		_coop_status_lbl.add_theme_color_override("font_color", COL_SODIUM)
-		_btn_launch_coop.disabled = true
-		_btn_launch_coop.text = Loc.t("COOP_START_MATCH")
-	elif _coop_conn_status == "connected" or NetRelay.connected_to_relay:
-		_coop_status_lbl.text = Loc.t("COOP_STATUS_CONNECTED")
-		_coop_status_lbl.add_theme_color_override("font_color", COL_PHOSPHOR)
-		_btn_launch_coop.disabled = true
-		_btn_launch_coop.text = Loc.t("COOP_START_MATCH")
-	else:
-		_coop_status_lbl.text = Loc.t("COOP_ROOM_STATUS_NONE")
-		_coop_status_lbl.add_theme_color_override("font_color", COL_PAPER_DIM)
-		_btn_launch_coop.disabled = true
-		_btn_launch_coop.text = Loc.t("COOP_START_MATCH")
-
-
-func _on_open_lobbies(lobbies: Array) -> void:
-	_coop_error_msg = ""
-	if NetRelay.connected_to_relay:
-		_coop_conn_status = "connected"
-	for ch in _public_rooms_box.get_children():
-		ch.queue_free()
-	for entry in lobbies:
-		if typeof(entry) == TYPE_DICTIONARY:
-			var code := str(entry.get("code", ""))
-			var cnt := int(entry.get("count", 1))
-			var host_n := str(entry.get("host", "HOST"))
-			var rb := Button.new()
-			rb.text = "%s  ·  %s (%d/4)" % [code, host_n, cnt]
-			_style_button(rb, false, false)
-			rb.add_theme_font_override("font", _font_mono)
-			rb.add_theme_font_size_override("font_size", 15)
-			rb.pressed.connect(func(): NetRelay.join_room(code))
-			_public_rooms_box.add_child(rb)
-	_refresh_coop_ui()
+func _on_quit_pressed() -> void:
+	_release_mic()
+	NetRelay.start_solo_mode()
+	SaveState.save_profile()
+	get_tree().quit()
 
 
 func refresh_texts() -> void:
-	_menu_title_lbl.text = Loc.t("GAME_TITLE")
+	var title_txt := Loc.t("GAME_TITLE")
+	_radio_text()
+	_menu_title_lbl.text = title_txt.replace(" ", "\n")
+	var title_fs := 82
+	for word in title_txt.to_upper().split(" "):
+		while title_fs > 40 and _font_display.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, title_fs).x > 312.0:
+			title_fs -= 1
+	_menu_title_lbl.add_theme_font_size_override("font_size", title_fs)
 	_menu_sub_lbl.text = Loc.t("GAME_SUBTITLE")
 	_refresh_record_readout()
 
@@ -2819,29 +3077,26 @@ func refresh_texts() -> void:
 	_btn_nav_coop.text = Loc.t("MENU_PLAY_COOP")
 	_btn_nav_settings.text = Loc.t("MENU_SETTINGS")
 	_btn_nav_how.text = Loc.t("MENU_HOW_TO_PLAY")
+	if _btn_nav_quit != null:
+		_btn_nav_quit.text = Loc.t("MENU_QUIT")
 
 	_diff_title_lbl.text = Loc.t("DIFF_TITLE")
 	_btn_begin_solo.text = Loc.t("START_GAME_BTN")
 	_refresh_diff_buttons()
 
-	_coop_title_lbl.text = Loc.t("COOP_TITLE")
-	_lbl_callsign.text = Loc.t("COOP_NAME_LABEL")
-	_lbl_relay.text = Loc.t("COOP_SERVER_LABEL")
-	_relay_hint_lbl.text = Loc.t("COOP_RELAY_HINT")
-	_btn_create_room.text = Loc.t("COOP_CREATE_BTN")
-	_btn_copy_code.text = Loc.t("COOP_COPY_CODE")
-	_btn_join_code.text = Loc.t("COOP_JOIN_BTN")
-	_btn_refresh_public.text = Loc.t("COOP_REFRESH_PUBLIC")
-	_refresh_coop_ui()
+	_card_coop.refresh_texts()
 
 	_set_title_lbl.text = Loc.t("SETTINGS_TITLE")
 	_lbl_sens.text = Loc.t("SET_SENS")
 	_val_sens_lbl.text = "%.2fx" % SaveState.look_sensitivity
 	_lbl_vol.text = Loc.t("SET_VOL")
 	_val_vol_lbl.text = "%d%%" % int(round(SaveState.master_volume * 100.0))
-	var mic_keys := ["MIC_AUTO", "MIC_PTT", "MIC_OFF"]
-	_btn_mic_mode.text = "%s: %s" % [Loc.t("SET_MIC"), Loc.t(mic_keys[SaveState.mic_mode])]
-	_btn_mic_mode.add_theme_font_size_override("font_size", 16)
+	_refresh_mic_settings()
+	if _btn_ptt != null:
+		_btn_ptt.visible = false
+	if _btn_spectate_next != null:
+		_btn_spectate_next.text = Loc.t("SPECTATE_NEXT_BTN")
+	_refresh_mic_hud_visual()
 
 	var gyro_on := SaveState.gyro_enabled
 	_btn_gyro.text = "%s: %s" % [Loc.t("SET_GYRO"), Loc.t("ON" if gyro_on else "OFF")]
@@ -2879,7 +3134,7 @@ func refresh_texts() -> void:
 		"KEY_LIGHT": _tr_or("KEY_LIGHT", "Фонарь", "Flashlight"),
 		"KEY_CELL": _tr_or("KEY_CELL", "Смена батареи", "Swap battery"),
 		"KEY_CROUCH": _tr_or("KEY_CROUCH", "Присед", "Crouch"),
-		"KEY_BREATH": _tr_or("KEY_BREATH", "Задержать дыхание", "Hold breath"),
+		"KEY_COOLING": _tr_or("KEY_COOLING", "Отключить охлаждение", "Stop cooling"),
 		"KEY_THROW": _tr_or("KEY_THROW", "Бросить", "Throw / drop"),
 		"KEY_USE": _tr_or("KEY_USE", "Применить", "Use item"),
 		"KEY_DOSSIER": _tr_or("KEY_DOSSIER", "Досье", "Dossier"),
@@ -2890,12 +3145,15 @@ func refresh_texts() -> void:
 
 	_safe_title_lbl.text = Loc.t("SAFE_MODAL_TITLE")
 	_pause_title_lbl.text = Loc.t("PAUSE_TITLE")
+	_pause_voice_title.text = Loc.t("VOICE_SETTINGS")
 	_btn_resume.text = Loc.t("PAUSE_RESUME")
 	_btn_restart.text = Loc.t("PAUSE_RESTART")
 	_btn_to_menu.text = Loc.t("PAUSE_MAIN_MENU")
 	_btn_play_again.text = Loc.t("PAUSE_RESTART")
 	_btn_end_menu.text = Loc.t("PAUSE_MAIN_MENU")
-	_btn_dossier.text = "  %s" % (Loc.t("DOSSIER_BTN") % _seals_done_count)
+	_btn_dossier.text = Loc.t("DOSSIER_BTN") % _seals_done_count
+	if _obj_header_lbl != null and _obj_rows.size() == 4:
+		update_objectives(_obj_done_flags[0], _obj_done_flags[1], _obj_done_flags[2], _obj_done_flags[3])
 	_update_sector_label()
 	refresh_inventory_bar()
 
@@ -2953,11 +3211,11 @@ func update_runtime_hud(
 	var chase_flare := _chase_intensity * (1.0 if reduce_motion else (0.76 + 0.24 * absf(sin(_chase_pulse_t * 7.5))))
 	if _acoustic_scope != null:
 		_acoustic_scope.chase_flare = chase_flare
-		_acoustic_scope.tick(delta, player != null and player.is_holding_breath)
+		_acoustic_scope.tick(delta, player != null and player.cooling_off)
 
 	if player != null:
 		var nl_bar := AcousticBus.current_noise_level
-		var bar_tick_col := COL_COLD if player.is_holding_breath else (
+		var bar_tick_col := COL_COLD if player.cooling_off else (
 			COL_SIGNAL if nl_bar >= 0.45 else (
 				COL_SODIUM if nl_bar >= 0.18 else COL_RULE_STRONG
 			)
@@ -2976,50 +3234,36 @@ func update_runtime_hud(
 			_top_bar_style.set_border_width_all(top_brd_w)
 		_set_corner_tick_color(_top_status_bar, bar_tick_col if chase_flare <= 0.005 else bar_tick_col.lerp(COL_SIGNAL, chase_flare))
 
-		var breath_vis := (player.is_holding_breath or player.breath_stamina < 0.99)
-		if _breath_bar.visible != breath_vis:
-			_breath_bar.visible = breath_vis
-		if breath_vis:
-			var target_bval := player.breath_stamina * 100.0
-			if absf(_breath_bar.value - target_bval) > 0.05:
-				_breath_bar.value = target_bval
+		var heat_visible := (player.cooling_off or player.core_heat > 0.001)
+		if _heat_bar.visible != heat_visible:
+			_heat_bar.visible = heat_visible
+		if heat_visible:
+			var target_bval := player.core_heat * 100.0
+			var heat_color := COL_SIGNAL if player.overheated or target_bval >= 80 else (COL_SODIUM if target_bval >= 55 else COL_COLD)
+			(_heat_bar.get_theme_stylebox("fill") as StyleBoxFlat).bg_color = heat_color
+			if absf(_heat_bar.value - target_bval) > 0.05:
+				_heat_bar.value = target_bval
 
-		# Diegetic blood-edge vignette when wounded or downed
-		var is_injured := (player.wounds > 0 or player.is_downed)
-		if is_injured:
-			_blood_vignette.visible = true
-			_blood_vig_alpha = move_toward(_blood_vig_alpha, 1.0, delta * 2.5)
-			if reduce_motion:
-				_blood_vignette.modulate.a = _blood_vig_alpha * (0.72 if player.is_downed else 0.55)
-			else:
-				_blood_pulse_t += delta * (4.6 if player.is_downed else 2.8)
-				var hb := pow(maxf(0.0, sin(_blood_pulse_t)), 4.0) * 0.24
-				var base_a := 0.68 if player.is_downed else 0.58
-				_blood_vignette.modulate.a = _blood_vig_alpha * clampf(base_a + hb, 0.44, 0.92)
-		else:
-			_blood_vig_alpha = move_toward(_blood_vig_alpha, 0.0, delta * 3.0)
-			if _blood_vig_alpha <= 0.005:
-				if _blood_vignette.visible:
-					_blood_vignette.modulate.a = 0.0
-					_blood_vignette.visible = false
-			else:
-				_blood_vignette.modulate.a = _blood_vig_alpha * 0.55
+		var injured := (player.wounds > 0 or player.is_downed) and not player.is_dead
+		var damage := (1.0 if player.is_downed else .82) if injured else 0.0
+		_set_visor_damage(move_toward(_visor_damage, damage, delta * 5.0))
+
+		# Always-available live mic indicator button (Touch + Desktop)
+		_refresh_mic_hud_visual()
 
 		# Update touch action button visual states & drop visibility
-		if _touch_controls_visible:
+		if _touch_controls_visible and not player.is_dead:
 			var low_bat := (player.battery_charge <= 0.28)
 			var flash_col := COL_SIGNAL if low_bat else COL_SODIUM
 			var flash_idle_brd := Color(COL_SIGNAL, 0.80) if low_bat else COL_RULE_STRONG
+			_apply_touch_btn_highlight(_btn_sprint, player.touch_sprinting, COL_SODIUM)
 			_apply_touch_btn_highlight(_btn_flashlight, player.flashlight_on, flash_col, flash_idle_brd)
 			_apply_touch_btn_highlight(_btn_crouch, player.is_crouching, COL_SODIUM)
-			_apply_touch_btn_highlight(_btn_breath, player.is_holding_breath, COL_COLD)
-			if _btn_drop != null:
-				var want_drop := not player.get_equipped_item().is_empty()
-				if _btn_drop.visible != want_drop:
-					_btn_drop.visible = want_drop
+			_apply_touch_btn_highlight(_btn_fan, player.cooling_off or player.overheated, COL_SIGNAL if player.overheated else COL_COLD)
+			_sync_drop_button()
 
 		# Precision Reticle Update (only redraw on meaningful delta)
-		var crouch_or_hide := player.is_crouching or player.is_under_desk or player.is_hiding_in_locker or player.is_holding_breath
+		var crouch_or_hide := player.is_crouching or player.is_under_desk or player.is_hiding_in_locker or player.cooling_off
 		var sprinting := Vector2(player.velocity.x, player.velocity.z).length() > 4.2 and not crouch_or_hide
 		_reticle_target_gap = 3.5 if crouch_or_hide else (9.0 if sprinting else 5.5)
 		if _reticle_active:
@@ -3039,7 +3283,11 @@ func update_runtime_hud(
 		var status_col := COL_PAPER
 		var border_col := COL_RULE_STRONG
 		var urgent := false
-		if player.is_downed:
+		if player.is_dead and not _spectate_target_name.is_empty():
+			status_txt = Loc.t("STATUS_SPECTATING") % _spectate_target_name
+			status_col = COL_COLD
+			border_col = COL_COLD
+		elif player.is_downed:
 			status_txt = Loc.t("STATUS_DOWNED") % int(ceil(player.downed_timer))
 			status_col = COL_SIGNAL
 			border_col = COL_SIGNAL
@@ -3129,8 +3377,94 @@ func _keycode_to_digit(kc: Key) -> String:
 	return ""
 
 
+func _on_mic_state_changed() -> void:
+	_refresh_mic_settings()
+	_refresh_mic_hud_visual()
+	_card_coop.refresh_mic()
+	if _hud_root.visible:
+		match AcousticBus.mic_state:
+			AcousticBus.MicState.DENIED:
+				show_toast("Разрешите микрофон в настройках приложения" if Loc.current_lang == "ru" else "Allow microphone access in app settings")
+			AcousticBus.MicState.SILENT:
+				show_toast("Нет сигнала. Проверьте доступ к микрофону" if Loc.current_lang == "ru" else "No signal. Check microphone access")
+			AcousticBus.MicState.FAILED:
+				show_toast("Микрофон недоступен. Повторяем…" if Loc.current_lang == "ru" else "Mic unavailable. Retrying…")
+
+
+func mic_status_text() -> String:
+	var ru := Loc.current_lang == "ru"
+	if SaveState.mic_mode == SaveState.MIC_OFF:
+		return Loc.t("MIC_OFF")
+	match AcousticBus.mic_state:
+		AcousticBus.MicState.DENIED:
+			return "Нет доступа · настройки Android" if ru else "Denied · check app permissions"
+		AcousticBus.MicState.SILENT:
+			var mode_label := ("По кнопке" if ru else "PTT") if SaveState.mic_mode == SaveState.MIC_PTT else ("Авто" if ru else "Auto")
+			return mode_label + (" · Нет сигнала" if ru else " · No signal")
+		AcousticBus.MicState.FAILED:
+			return "Повторяем…" if ru else "Retrying…"
+		AcousticBus.MicState.WAITING, AcousticBus.MicState.STARTING:
+			return "Подключение…" if ru else "Starting…"
+	var mode := Loc.t("MIC_AUTO")
+	if SaveState.mic_mode == SaveState.MIC_PTT:
+		mode = ("Удерживайте кнопку" if ru else "Hold to talk") if _is_touch_device else Loc.t("MIC_PTT")
+	return mode + (" ●" if AcousticBus.mic_available else "")
+
+
+func _refresh_mic_settings() -> void:
+	for button in [_btn_mic_mode, _pause_mic_mode]:
+		button.text = "%s: %s" % [Loc.t("SET_MIC"), mic_status_text()]
+		_style_button(button, false, AcousticBus.mic_available)
+		button.add_theme_font_size_override("font_size", 16)
+
+
+func _draw_mic_meter() -> void:
+	# The meter replaces the utility button's small status lamp.
+	var size := _btn_mic_hud.size
+	var level := AcousticBus.mic_level if AcousticBus.mic_available else 0.0
+	const SEGMENTS := 10
+	const PITCH := 6
+	var x := roundf((size.x - (SEGMENTS * PITCH - 2)) * 0.5)
+	var y := size.y - 14.0
+	_btn_mic_hud.draw_rect(Rect2(x - 2, y - 2, SEGMENTS * PITCH + 2, 10), COL_INK)
+	for i in SEGMENTS:
+		var color := COL_RULE_STRONG if AcousticBus.mic_available else COL_RULE
+		if i < ceili(level * SEGMENTS):
+			color = COL_PHOSPHOR
+			if i >= floori(AcousticBus.VOICE_ALERT_LEVEL * SEGMENTS):
+				color = COL_SIGNAL if level > AcousticBus.VOICE_ALERT_LEVEL else COL_SODIUM
+		_btn_mic_hud.draw_rect(Rect2(x + i * PITCH, y, 4, 6), color)
+
+
+func _refresh_mic_hud_visual() -> void:
+	var live := AcousticBus.mic_available
+	var standby := SaveState.mic_mode == SaveState.MIC_PTT and not AcousticBus.ptt_held and not AcousticBus.mic_permission_denied
+	var listening := AcousticBus.mic_state in [AcousticBus.MicState.STARTING, AcousticBus.MicState.SILENT]
+	var icon_key := "ui_mic" if live or standby or listening else "ui_mic_off"
+	_mic_hud_icon.modulate = COL_SODIUM if listening else Color.WHITE
+	if str(_btn_mic_hud.get_meta("mic_icon", "")) != icon_key:
+		_btn_mic_hud.set_meta("mic_icon", icon_key)
+		_mic_hud_icon.texture = AssetLibrary.get_icon(icon_key)
+	var active_col := COL_SIGNAL if AcousticBus.mic_level > AcousticBus.VOICE_ALERT_LEVEL else COL_PHOSPHOR
+	var idle_col := Color(COL_SIGNAL, 0.62) if SaveState.mic_mode == SaveState.MIC_OFF else COL_SODIUM
+	_apply_touch_btn_highlight(_btn_mic_hud, live, active_col, idle_col)
+	_btn_mic_hud.modulate.a = 0.95 if live else 0.5
+	if live:
+		_btn_mic_hud.queue_redraw()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_mic_touch_idx = -1
+
+
+func _release_mic() -> void:
+	_mic_touch_idx = -1
+	AcousticBus.ptt_held = false
+
+
 func _is_point_in_hud_buttons(pt: Vector2) -> bool:
-	for b in [_btn_pause, _btn_dossier, _tut_skip_btn, _tut_next_btn, _btn_breath, _btn_flashlight, _btn_crouch, _btn_drop]:
+	for b in [_btn_pause, _btn_dossier, _tut_skip_btn, _tut_next_btn, _btn_sprint, _btn_fan, _btn_flashlight, _btn_crouch, _btn_drop, _btn_mic_hud, _btn_spectate_next]:
 		if b != null and b.visible and b.get_global_rect().has_point(pt):
 			return true
 	for sb in _slot_btns:
@@ -3140,6 +3474,18 @@ func _is_point_in_hud_buttons(pt: Vector2) -> bool:
 
 
 func _input(event: InputEvent) -> void:
+	# Track the speaking finger independently of movement and camera touches.
+	if event is InputEventScreenTouch and event.index == _mic_touch_idx and (not event.pressed or event.canceled):
+		_release_mic()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.keycode == KEY_V and not event.echo and SaveState.mic_mode == SaveState.MIC_PTT:
+		if not event.pressed or (_hud_root.visible and not _pause_modal.visible and not _end_modal.visible and not _safe_modal.visible) or (_card_coop.is_visible_in_tree() and not NetRelay.room_code.is_empty()):
+			AcousticBus.ptt_held = event.pressed
+			return
+	# A finger released during the catch must still release the virtual stick.
+	if not visible and not (event is InputEventScreenTouch and not event.pressed):
+		return
 	if _safe_modal.visible and event is InputEventKey:
 		var sk := event as InputEventKey
 		if sk.pressed and not sk.echo:
@@ -3201,6 +3547,15 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
 		if st.pressed:
+			if _btn_mic_hud.is_visible_in_tree() and _btn_mic_hud.get_global_rect().has_point(st.position):
+				if _mic_touch_idx == -1:
+					_mic_touch_idx = st.index
+					if SaveState.mic_mode == SaveState.MIC_PTT and not AcousticBus.mic_permission_denied:
+						AcousticBus.ptt_held = true
+					else:
+						AcousticBus.toggle_quick_mic()
+				get_viewport().set_input_as_handled()
+				return
 			if _prompt_box != null and _prompt_box.visible and _prompt_box.get_global_rect().has_point(st.position):
 				_spawn_tap_ripple(st.position)
 				if player != null:
@@ -3208,8 +3563,9 @@ func _input(event: InputEvent) -> void:
 				return
 			if _is_point_in_hud_buttons(st.position):
 				return
-			if st.position.x < vp_w * 0.44 and st.position.y > 88.0 and _joy_touch_idx == -1:
+			if st.position.x < vp_w * 0.44 and st.position.y > 88.0 and _joy_touch_idx == -1 and _joy_base != null and _joy_base.visible:
 				_joy_touch_idx = st.index
+				_joy_moved_since_touch = false
 				var half_j := _joy_base.size * 0.5
 				var clamped_c := Vector2(
 					clampf(st.position.x, half_j.x + 12.0, vp_w * 0.44 - half_j.x),
@@ -3219,7 +3575,7 @@ func _input(event: InputEvent) -> void:
 				_joy_base.global_position = _joy_center - half_j
 				_joy_base.queue_redraw()
 				_update_joystick(st.position)
-			elif st.position.x >= vp_w * 0.44 and _look_touch_idx == -1:
+			elif st.position.x >= vp_w * 0.44 and _look_touch_idx == -1 and (player == null or not player.is_dead):
 				_look_touch_idx = st.index
 				_look_touch_start_pos = st.position
 				_look_touch_start_time = Time.get_ticks_msec() * 0.001
@@ -3233,7 +3589,9 @@ func _input(event: InputEvent) -> void:
 				_joy_base.queue_redraw()
 				if player != null:
 					player.touch_move_vec = Vector2.ZERO
-					player.touch_sprinting = false
+					if _joy_moved_since_touch:
+						player.touch_sprinting = false
+				_joy_moved_since_touch = false
 			elif st.index == _look_touch_idx:
 				var now := Time.get_ticks_msec() * 0.001
 				var dur := now - _look_touch_start_time
@@ -3261,13 +3619,13 @@ func _update_joystick(touch_pos: Vector2) -> void:
 	var diff := touch_pos - _joy_center
 	var dist := diff.length()
 	var ratio := dist / JOY_MAX_R
-	var was_sprinting := _joy_sprinting
-	_joy_sprinting = (ratio >= JOY_SPRINT_RATIO)
 	if dist > JOY_MAX_R:
 		diff = diff / dist * JOY_MAX_R
-	_joy_knob.position = JOY_REST_POS + diff
-	if was_sprinting != _joy_sprinting:
-		_joy_base.queue_redraw()
+	# Only constrain the rendered thumb to the hexagon. Movement stays radial.
+	var angle := fposmod(diff.angle(), PI / 3.0) - PI / 6.0
+	var edge_radius := JOY_MAX_R * cos(PI / 6.0) / cos(angle)
+	_joy_knob.position = JOY_REST_POS + diff.limit_length(edge_radius)
+	if ratio >= JOY_WALK_DEADZONE:
+		_joy_moved_since_touch = true
 	if player != null:
 		player.touch_move_vec = Vector2.ZERO if ratio < JOY_WALK_DEADZONE else (diff / JOY_MAX_R)
-		player.touch_sprinting = _joy_sprinting

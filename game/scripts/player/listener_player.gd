@@ -34,26 +34,30 @@ var flashlight: SpotLight3D
 var ambient_fill: OmniLight3D
 var hand_mount: Node3D
 var _held_mesh: Node3D = null
+var _dust_particles: GPUParticles3D = null
 
 # Unified Touch + Desktop + Gamepad Input
 var controls_enabled: bool = true
 var touch_move_vec: Vector2 = Vector2.ZERO
 var touch_sprinting: bool = false
-var touch_holding_breath: bool = false
+var touch_cooling_off: bool = false
 var is_crouching: bool = false
 var flashlight_on: bool = true
 var battery_charge: float = 1.0 # 0..1 (with emergency dynamo floor so never time-limited)
 
-# Stealth, Breath & Time-Free Wound State
+# Stealth, Cooling & Time-Free Wound State
 var is_hiding_in_locker: bool = false
 var current_locker_id: String = ""
 var locker_base_yaw: float = 0.0
 var is_under_desk: bool = false
-var is_holding_breath: bool = false
-var breath_stamina: float = 1.0
-var _breath_exhausted: bool = false
+var cooling_off: bool = false
+var core_heat: float = 0.0
+var overheated: bool = false
+var _fan: AudioStreamPlayer3D
+var _release_required := false
 
 var wounds: int = 0
+var robot_skin: int = 0
 var is_caged: bool = false
 var is_downed: bool = false
 var downed_timer: float = 90.0
@@ -73,8 +77,8 @@ var _cam_trauma: float = 0.0
 
 var _look_sway: Vector2 = Vector2.ZERO
 var _sway_smooth: Vector2 = Vector2.ZERO
-var _idle_breath_t: float = 0.0
-var _breath_sway_amp: float = 1.0
+var _idle_time: float = 0.0
+var _motor_sway: float = 1.0
 var _cam_bob_offset: Vector2 = Vector2.ZERO
 var _cam_roll: float = 0.0
 var _flash_aim_yaw: float = 0.0
@@ -89,6 +93,7 @@ var _chase_tension: float = 0.0
 
 
 func _ready() -> void:
+	_fan = SynthAudio.attach_fan(self)
 	collision_layer = 2
 	collision_mask = 1 | 16
 
@@ -112,27 +117,28 @@ func _ready() -> void:
 	head.add_child(camera)
 
 	flashlight = SpotLight3D.new()
-	flashlight.light_color = Color(1.0, 0.93, 0.80)
-	flashlight.light_energy = 2.50
-	flashlight.spot_range = 19.5
-	flashlight.spot_angle = 37.0
-	flashlight.spot_attenuation = 1.32
+	flashlight.light_color = Color(0.94, 0.98, 0.78)
+	flashlight.light_energy = 2.85
+	flashlight.spot_range = 21.0
+	flashlight.spot_angle = 36.0
+	flashlight.spot_attenuation = 1.35
 	flashlight.shadow_enabled = false
 	flashlight.light_cull_mask = 1
 	flashlight.position = Vector3(0.14, -0.10, -0.12)
 	camera.add_child(flashlight)
 
 	ambient_fill = OmniLight3D.new()
-	ambient_fill.light_color = Color(0.65, 0.72, 0.82)
-	ambient_fill.light_energy = 0.24
-	ambient_fill.omni_range = 3.8
+	ambient_fill.light_color = Color(0.46, 0.60, 0.40)
+	ambient_fill.light_energy = 0.13
+	ambient_fill.omni_range = 4.4
+	ambient_fill.omni_attenuation = 1.55
 	ambient_fill.light_cull_mask = 1
 	camera.add_child(ambient_fill)
 
 	var vm_light := OmniLight3D.new()
-	vm_light.light_color = Color(1.0, 0.92, 0.80)
-	vm_light.light_energy = 0.22
-	vm_light.omni_range = 1.6
+	vm_light.light_color = Color(0.86, 0.92, 0.70)
+	vm_light.light_energy = 0.18
+	vm_light.omni_range = 1.5
 	vm_light.light_cull_mask = 2
 	vm_light.position = Vector3(-0.12, 0.18, -0.10)
 	camera.add_child(vm_light)
@@ -140,6 +146,41 @@ func _ready() -> void:
 	hand_mount = Node3D.new()
 	hand_mount.position = Vector3(0.27, -0.25, -0.48)
 	camera.add_child(hand_mount)
+
+	# Ultra-lightweight floating underground dust motes (1 draw call, respects reduce_motion)
+	if DisplayServer.get_name() != "headless":
+		var dust := GPUParticles3D.new()
+		dust.name = "DustMotes"
+		dust.amount = 28
+		dust.lifetime = 5.5
+		dust.preprocess = 2.0
+		dust.visibility_aabb = AABB(Vector3(-4.0, -2.5, -5.0), Vector3(8.0, 5.0, 10.0))
+		var pmat := ParticleProcessMaterial.new()
+		pmat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+		pmat.emission_box_extents = Vector3(2.8, 1.3, 3.4)
+		pmat.gravity = Vector3(0.0, -0.02, 0.0)
+		pmat.initial_velocity_min = 0.04
+		pmat.initial_velocity_max = 0.14
+		pmat.direction = Vector3(0.3, 0.2, 0.1)
+		pmat.spread = 180.0
+		pmat.scale_min = 0.6
+		pmat.scale_max = 1.4
+		dust.process_material = pmat
+		var dmesh := QuadMesh.new()
+		dmesh.size = Vector2(0.022, 0.022)
+		var dmat := StandardMaterial3D.new()
+		dmat.albedo_color = Color(0.68, 0.78, 0.54, 0.24)
+		dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		dmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		dmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		dmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		dmesh.material = dmat
+		dust.draw_pass_1 = dmesh
+		dust.position = Vector3(0.0, 0.1, -1.8)
+		dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		camera.add_child(dust)
+		_dust_particles = dust
 
 	_flash_aim_yaw = rotation.y
 	_flash_aim_pitch = head.rotation.x
@@ -154,9 +195,11 @@ func reset_for_new_day(spawn_pos: Vector3, clear_items: bool = false) -> void:
 	is_hiding_in_locker = false
 	current_locker_id = ""
 	is_under_desk = false
-	is_holding_breath = false
-	breath_stamina = 1.0
-	_breath_exhausted = false
+	cooling_off = false
+	core_heat = 0.0
+	overheated = false
+	_release_required = false
+	touch_cooling_off = false
 	is_downed = false
 	downed_timer = 90.0
 	is_dead = false
@@ -173,6 +216,7 @@ func reset_for_new_day(spawn_pos: Vector3, clear_items: bool = false) -> void:
 	_cam_bob_offset = Vector2.ZERO
 	_cam_roll = 0.0
 	_joy_sprint_toggled = false
+	touch_sprinting = false
 	_was_moving_for_sprint = false
 	_joy_rt_held = false
 	_cage_wakeup_timer = 0.0
@@ -184,10 +228,11 @@ func reset_for_new_day(spawn_pos: Vector3, clear_items: bool = false) -> void:
 	camera.rotation.z = 0.0
 	camera.fov = BASE_FOV
 	flashlight.rotation = Vector3.ZERO
-	ambient_fill.light_energy = 0.24
-	ambient_fill.omni_range = 3.8
+	ambient_fill.light_energy = 0.13
+	ambient_fill.omni_range = 4.4
 	if clear_items:
 		wounds = 0
+		robot_skin = randi_range(0, 3)
 		is_caged = false
 		known_safe_code = ""
 		battery_charge = 1.0
@@ -333,8 +378,17 @@ func apply_look_delta(rel: Vector2) -> void:
 	head.rotation.x = clampf(head.rotation.x - rel.y * sens, -1.35, 1.35)
 
 
+func _can_stand() -> bool:
+	if is_under_desk:
+		return false
+	# Sweep the existing capsule up to standing headroom, keeping the feet planted.
+	return not test_move(global_transform, Vector3.UP * maxf(0.0, 1.70 - capsule.height))
+
+
 func toggle_crouch() -> void:
 	if is_hiding_in_locker or is_downed:
+		return
+	if is_crouching and not _can_stand():
 		return
 	is_crouching = not is_crouching
 	if is_crouching:
@@ -378,6 +432,16 @@ func trigger_interact() -> void:
 	var aim_origin := camera.global_position
 	var aim_dir := -camera.global_transform.basis.z
 	interact_requested.emit(aim_origin, aim_dir)
+
+
+func toggle_touch_sprint() -> void:
+	if not controls_enabled or is_dead or is_downed or is_hiding_in_locker:
+		touch_sprinting = false
+		return
+	touch_sprinting = not touch_sprinting
+	if touch_sprinting and is_crouching:
+		touch_sprinting = _can_stand()
+		is_crouching = not touch_sprinting
 
 
 func quick_reload_battery() -> bool:
@@ -436,7 +500,7 @@ func try_use_held_consumable() -> bool:
 		wounds = 0
 		is_downed = false
 		downed_timer = 90.0
-		breath_stamina = 1.0
+		core_heat = 0.0
 		consume_equipped_item()
 		SynthAudio.play_2d("item_pickup", -1.5, 1.12)
 		consumable_used.emit("TOAST_MEDKIT_USED")
@@ -516,8 +580,6 @@ func _unhandled_input(event: InputEvent) -> void:
 					select_slot(3)
 				KEY_5:
 					select_slot(4)
-		if k.keycode == KEY_V:
-			AcousticBus.ptt_held = k.pressed
 	elif event is InputEventJoypadButton:
 		var jb := event as InputEventJoypadButton
 		if jb.pressed and not jb.is_echo():
@@ -548,7 +610,7 @@ func _poll_gamepad_axes() -> Dictionary:
 		return {
 			"move": Vector2.ZERO,
 			"look": Vector2.ZERO,
-			"hold_breath": false,
+			"stop_fan": false,
 			"rt": false
 		}
 	var best_ls := Vector2.ZERO
@@ -580,30 +642,36 @@ func _poll_gamepad_axes() -> Dictionary:
 	return {
 		"move": move_out,
 		"look": look_out,
-		"hold_breath": lt_max > 0.4,
+		"stop_fan": lt_max > 0.4,
 		"rt": rt_max > 0.45
 	}
 
 
-func _update_breath_state(delta: float, joy_hold_breath: bool = false) -> void:
-	var want_hold := (Input.is_key_pressed(KEY_SPACE) or touch_holding_breath or joy_hold_breath) and controls_enabled and not is_dead and not is_downed
-	if _breath_exhausted:
-		want_hold = false
-		if breath_stamina >= 0.35:
-			_breath_exhausted = false
-
-	if want_hold and breath_stamina > 0.0:
-		is_holding_breath = true
-		breath_stamina = maxf(0.0, breath_stamina - delta * 0.16)
-		if breath_stamina <= 0.001:
-			is_holding_breath = false
-			_breath_exhausted = true
-			SynthAudio.play_2d("heartbeat", 0.0, 1.32)
-			AcousticBus.emit_noise(global_position, 8.5, 0.48, "gasp")
-			consumable_used.emit("TOAST_GASP")
+func _update_cooling(delta: float, joy_stop_fan: bool = false) -> void:
+	var held := Input.is_key_pressed(KEY_SPACE) or touch_cooling_off or joy_stop_fan
+	if not held:
+		_release_required = false
+	var online := controls_enabled and not is_dead and not is_downed
+	cooling_off = online and held and not overheated and not _release_required
+	if cooling_off:
+		core_heat = move_toward(core_heat, 1.0, delta / 6.0)
+		if core_heat >= 1.0:
+			cooling_off = false
+			overheated = true
+			_release_required = true
+			SynthAudio.play_3d("pressure_release", head.global_position, 3.0)
+			AcousticBus.emit_noise(global_position, 30.0, 1.0, "overheat")
+			consumable_used.emit("TOAST_OVERHEAT")
 	else:
-		is_holding_breath = false
-		breath_stamina = minf(1.0, breath_stamina + delta * 0.24)
+		core_heat = move_toward(core_heat, 0.0, delta / 5.0)
+		if core_heat <= 0.25:
+			overheated = false
+	_fan.position.y = head.position.y - 0.24
+	_fan.pitch_scale = 1.0 + core_heat * .55
+	_fan.volume_db = -25.0 + core_heat * 10.0
+	var fan_on := online and not cooling_off and DisplayServer.get_name() != "headless"
+	if _fan.playing != fan_on:
+		_fan.playing = fan_on
 
 
 func _update_flashlight_visuals(delta: float) -> void:
@@ -618,15 +686,15 @@ func _update_flashlight_visuals(delta: float) -> void:
 	var idle_beam_x := 0.0
 	var idle_beam_y := 0.0
 	if not SaveState.reduce_motion:
-		idle_beam_x = cos(_idle_breath_t * 1.9) * 0.004 * _breath_sway_amp
-		idle_beam_y = sin(_idle_breath_t * 1.35) * 0.004 * _breath_sway_amp
+		idle_beam_x = cos(_idle_time * 1.9) * 0.004 * _motor_sway
+		idle_beam_y = sin(_idle_time * 1.35) * 0.004 * _motor_sway
 	flashlight.rotation = Vector3(lag_pitch + idle_beam_x, lag_yaw + idle_beam_y, 0.0)
 
 	# Flashlight battery with emergency dynamo floor (never soft-locks over long runs!)
 	if flashlight_on and not is_hiding_in_locker:
 		if battery_charge > 0.24:
 			battery_charge = maxf(0.24, battery_charge - delta * 0.0032)
-		var pwr := lerpf(0.65, 2.50, clampf(battery_charge * 1.15, 0.0, 1.0))
+		var pwr := lerpf(0.75, 2.85, clampf(battery_charge * 1.15, 0.0, 1.0))
 		if battery_charge <= 0.25:
 			_flash_flicker_t += delta
 			if SaveState.reduce_motion:
@@ -635,9 +703,9 @@ func _update_flashlight_visuals(delta: float) -> void:
 				var hf := sin(_flash_flicker_t * 37.0) * sin(_flash_flicker_t * 61.0)
 				var dip := 0.42 if hf > 0.58 else (0.78 + 0.22 * sin(_flash_flicker_t * 19.0))
 				pwr *= dip
-			flashlight.light_color = Color(1.0, 0.88, 0.68)
+			flashlight.light_color = Color(0.94, 0.88, 0.60)
 		else:
-			flashlight.light_color = Color(1.0, 0.93, 0.80)
+			flashlight.light_color = Color(0.94, 0.98, 0.78)
 		flashlight.light_energy = pwr
 		flashlight.visible = true
 	else:
@@ -645,21 +713,33 @@ func _update_flashlight_visuals(delta: float) -> void:
 		if battery_charge < 0.30:
 			battery_charge = minf(0.30, battery_charge + delta * 0.018)
 
-	var target_fill_energy := 0.50 if is_hiding_in_locker else 0.24
-	var target_fill_range := 8.0 if is_hiding_in_locker else 3.8
+	var target_fill_energy := 0.40 if is_hiding_in_locker else 0.13
+	var target_fill_range := 7.5 if is_hiding_in_locker else 4.4
+	if _dust_particles != null:
+		var want_dust := controls_enabled and not SaveState.reduce_motion
+		if _dust_particles.visible != want_dust:
+			_dust_particles.visible = want_dust
+			_dust_particles.emitting = want_dust
 	var fill_alpha := 1.0 - exp(-delta * 6.0)
 	ambient_fill.light_energy = lerpf(ambient_fill.light_energy, target_fill_energy, fill_alpha)
 	ambient_fill.omni_range = lerpf(ambient_fill.omni_range, target_fill_range, fill_alpha)
 
 
+var _hand_elapsed := 0.0
+
 func _update_viewmodel_kinematics(delta: float, horiz_spd: float, sprinting: bool, eff_crouch: bool) -> void:
 	hand_mount.visible = not is_hiding_in_locker and not is_downed
+	_hand_elapsed += delta
+	if _hand_elapsed < 1.0 / 12.0:
+		return
+	delta = _hand_elapsed - fmod(_hand_elapsed, 1.0 / 12.0)
+	_hand_elapsed -= delta
 	var sway_target := Vector2.ZERO if SaveState.reduce_motion else -_look_sway
 	_sway_smooth = _sway_smooth.lerp(sway_target, 1.0 - exp(-delta * 12.0))
 	_look_sway = _look_sway.lerp(Vector2.ZERO, 1.0 - exp(-delta * 16.0))
 
-	var breath_target := 0.0 if (is_holding_breath or SaveState.reduce_motion) else 1.0
-	_breath_sway_amp = lerpf(_breath_sway_amp, breath_target, 1.0 - exp(-delta * 8.0))
+	var motor_target := 0.0 if (cooling_off or SaveState.reduce_motion) else 1.0
+	_motor_sway = lerpf(_motor_sway, motor_target, 1.0 - exp(-delta * 8.0))
 
 	var vm_bob_x := 0.0
 	var vm_bob_y := 0.0
@@ -668,15 +748,15 @@ func _update_viewmodel_kinematics(delta: float, horiz_spd: float, sprinting: boo
 		vm_bob_x = cos(_bob_time * 0.5) * 0.011 * vm_scale
 		vm_bob_y = sin(_bob_time) * 0.014 * vm_scale
 
-	var breath_x := sin(_idle_breath_t * 1.35) * 0.0045 * _breath_sway_amp
-	var breath_y := cos(_idle_breath_t * 1.9) * 0.0055 * _breath_sway_amp
+	var motor_x := sin(_idle_time * 1.35) * 0.0045 * _motor_sway
+	var motor_y := cos(_idle_time * 1.9) * 0.0055 * _motor_sway
 	var lag_x := clampf(_sway_smooth.x * 0.22, -0.035, 0.035)
 	var lag_y := clampf(_sway_smooth.y * 0.18, -0.030, 0.030)
 	var swing_dip := sin(_hand_swing * PI) * 0.038
 
 	var target_pos := Vector3(
-		0.27 + lag_x + vm_bob_x + breath_x,
-		-0.25 + lag_y + vm_bob_y + breath_y - swing_dip,
+		0.27 + lag_x + vm_bob_x + motor_x,
+		-0.25 + lag_y + vm_bob_y + motor_y - swing_dip,
 		-0.48
 	)
 	hand_mount.position = hand_mount.position.lerp(target_pos, 1.0 - exp(-delta * 16.0))
@@ -689,7 +769,7 @@ func _update_viewmodel_kinematics(delta: float, horiz_spd: float, sprinting: boo
 
 
 func _physics_process(delta: float) -> void:
-	_idle_breath_t += delta
+	_idle_time += delta
 	var pad := _poll_gamepad_axes()
 	var joy_look: Vector2 = pad["look"]
 	if joy_look.length_squared() > 0.0001 and controls_enabled and not is_dead:
@@ -722,27 +802,29 @@ func _physics_process(delta: float) -> void:
 			off_y += randf_range(-shake, shake)
 		if _chase_tension > 0.001 and controls_enabled and not is_dead:
 			var panic_amp := _chase_tension * 0.0085
-			off_x += sin(_idle_breath_t * 43.0) * panic_amp * 0.6 + randf_range(-panic_amp, panic_amp) * 0.5
-			off_y += cos(_idle_breath_t * 51.0) * panic_amp * 0.6 + randf_range(-panic_amp, panic_amp) * 0.5
+			off_x += sin(_idle_time * 43.0) * panic_amp * 0.6 + randf_range(-panic_amp, panic_amp) * 0.5
+			off_y += cos(_idle_time * 51.0) * panic_amp * 0.6 + randf_range(-panic_amp, panic_amp) * 0.5
 		camera.h_offset = off_x
 		camera.v_offset = off_y
 
-	_update_breath_state(delta, bool(pad["hold_breath"]))
+	_update_cooling(delta, bool(pad["stop_fan"]))
 	_update_flashlight_visuals(delta)
 
 	if is_dead or not controls_enabled:
 		_joy_sprint_toggled = false
+		touch_sprinting = false
 		_update_viewmodel_kinematics(delta, 0.0, false, is_crouching or is_under_desk)
 		return
 
 	if is_hiding_in_locker:
 		_joy_sprint_toggled = false
+		touch_sprinting = false
 		_cam_bob_offset = _cam_bob_offset.lerp(Vector2.ZERO, 1.0 - exp(-delta * 12.0))
 		camera.position.x = _cam_bob_offset.x
 		camera.position.y = _cam_bob_offset.y
 		_cam_roll = lerpf(_cam_roll, 0.0, 1.0 - exp(-delta * 12.0))
 		camera.rotation.z = _cam_roll
-		var locker_fov := FOCUS_FOV if (is_holding_breath and not SaveState.reduce_motion) else BASE_FOV
+		var locker_fov := FOCUS_FOV if (cooling_off and not SaveState.reduce_motion) else BASE_FOV
 		camera.fov = lerpf(camera.fov, locker_fov, 1.0 - exp(-delta * 8.0))
 		_update_viewmodel_kinematics(delta, 0.0, false, true)
 		AcousticBus.set_listener_position(head.global_position)
@@ -754,11 +836,19 @@ func _physics_process(delta: float) -> void:
 	if is_downed:
 		target_cap_h = 0.75
 		target_head_y = 0.52
-	elif is_crouching or is_under_desk:
+	elif is_under_desk:
 		target_cap_h = 0.84
 		target_head_y = 0.72
+	elif is_crouching:
+		target_cap_h = 1.20
+		target_head_y = 1.06
 
-	capsule.height = lerpf(capsule.height, target_cap_h, clampf(delta * 12.0, 0.0, 1.0))
+	var next_height := move_toward(capsule.height, target_cap_h, delta * 3.2)
+	if next_height > capsule.height and test_move(global_transform, Vector3.UP * (next_height - capsule.height)):
+		is_crouching = true
+		target_head_y = capsule.height - 0.14
+	else:
+		capsule.height = next_height
 	col_shape.position.y = capsule.height * 0.5
 	var wakeup_roll_active := false
 	if _cage_wakeup_timer > 0.0:
@@ -789,14 +879,9 @@ func _physics_process(delta: float) -> void:
 
 	var touch_in := Vector2.ZERO
 	var touch_raw_mag := touch_move_vec.length()
-	var touch_sprint_active := false
 	if touch_raw_mag >= TOUCH_WALK_DEADZONE:
-		if touch_raw_mag >= TOUCH_SPRINT_THRESHOLD:
-			touch_in = touch_move_vec.normalized()
-			touch_sprint_active = touch_sprinting
-		else:
-			var walk_scale := clampf((touch_raw_mag - TOUCH_WALK_DEADZONE) / (TOUCH_SPRINT_THRESHOLD - TOUCH_WALK_DEADZONE), 0.0, 1.0)
-			touch_in = touch_move_vec.normalized() * walk_scale
+		var walk_scale := clampf((touch_raw_mag - TOUCH_WALK_DEADZONE) / maxf(0.01, 1.0 - TOUCH_WALK_DEADZONE), 0.0, 1.0)
+		touch_in = touch_move_vec.normalized() * walk_scale
 
 	var joy_move: Vector2 = pad["move"]
 	var move_in := kb + touch_in + joy_move
@@ -809,11 +894,13 @@ func _physics_process(delta: float) -> void:
 	elif _was_moving_for_sprint and move_mag < 0.12:
 		_was_moving_for_sprint = false
 		_joy_sprint_toggled = false
+		touch_sprinting = false
 
 	var eff_crouch := is_crouching or is_under_desk
-	if eff_crouch or is_downed:
+	if eff_crouch or is_downed or cooling_off:
 		_joy_sprint_toggled = false
-	var sprinting := (Input.is_key_pressed(KEY_SHIFT) or touch_sprint_active or _joy_sprint_toggled) and not eff_crouch and not is_downed and not is_holding_breath and move_mag > 0.25
+		touch_sprinting = false
+	var sprinting := (Input.is_key_pressed(KEY_SHIFT) or touch_sprinting or _joy_sprint_toggled) and not eff_crouch and not is_downed and not cooling_off and move_mag > 0.25
 
 	var spd := WALK_SPEED
 	if is_downed:
@@ -854,7 +941,7 @@ func _physics_process(delta: float) -> void:
 	var horiz_spd := Vector2(velocity.x, velocity.z).length()
 	var target_fov := BASE_FOV
 	if not SaveState.reduce_motion:
-		if is_holding_breath:
+		if cooling_off:
 			target_fov = FOCUS_FOV
 		elif is_downed or eff_crouch:
 			target_fov = CROUCH_FOV
@@ -878,18 +965,25 @@ func _physics_process(delta: float) -> void:
 		else:
 			_cam_bob_offset = _cam_bob_offset.lerp(Vector2.ZERO, 1.0 - exp(-delta * 14.0))
 
-		_step_accum += horiz_spd * delta
+		_step_accum = 0.0 if cooling_off else _step_accum + horiz_spd * delta
 		var stride := 1.45 if eff_crouch else (1.95 if sprinting else 1.70)
 		if _step_accum >= stride:
 			_step_accum = 0.0
+			var in_wet_zone := (
+				(absf(global_position.x) > 10.0 and absf(global_position.x) < 18.0)
+				or (absf(global_position.z) > 9.0 and absf(global_position.z) < 16.0)
+				or (global_position.x >= 18.0 and global_position.z >= 0.0)
+				or (global_position.x <= -18.0 and global_position.z < 2.0)
+			)
+			var use_wet := in_wet_zone and (randf() < 0.36)
 			if eff_crouch or adrenaline_timer > 0.0:
-				SynthAudio.play_2d("step_tile", -18.0, randf_range(0.85, 0.95))
+				SynthAudio.play_2d("step_crouch", -13.5, randf_range(0.90, 1.06))
 				AcousticBus.current_noise_level = maxf(AcousticBus.current_noise_level, 0.07)
 			elif sprinting:
-				SynthAudio.play_2d("step_tile", -5.0, randf_range(1.02, 1.14))
+				SynthAudio.play_2d("step_wet" if use_wet else "step_tile", -3.5, randf_range(0.98, 1.10))
 				AcousticBus.emit_noise(global_position, 15.5, 0.80, "sprint")
 			else:
-				SynthAudio.play_2d("step_tile", -11.0, randf_range(0.94, 1.04))
+				SynthAudio.play_2d("step_wet" if use_wet else "step_tile", -8.5, randf_range(0.93, 1.05))
 				AcousticBus.emit_noise(global_position, 4.8, 0.24, "walk")
 	else:
 		_cam_bob_offset = _cam_bob_offset.lerp(Vector2.ZERO, 1.0 - exp(-delta * 10.0))
@@ -901,20 +995,29 @@ func _physics_process(delta: float) -> void:
 	_sync_network(delta)
 
 
+func broadcast_network_state_now() -> void:
+	_net_sync_timer = 0.0
+	NetRelay.broadcast_local_player_state({
+		"callsign": SaveState.callsign,
+		"suit": robot_skin,
+		"pos": [snappedf(global_position.x, 0.01), snappedf(global_position.y, 0.01), snappedf(global_position.z, 0.01)],
+		"yaw": snappedf(rotation.y, 0.01),
+		"pitch": snappedf(head.rotation.x, 0.01),
+		"crouch": is_crouching or is_under_desk,
+		"fan_off": cooling_off,
+		"under_desk": is_under_desk,
+		"heat": snappedf(core_heat, .01),
+		"hiding": is_hiding_in_locker,
+		"downed": is_downed,
+		"caged": is_caged,
+		"dead": is_dead,
+		"wounds": wounds,
+		"flash": flashlight_on,
+		"item": get_equipped_item()
+	})
+
+
 func _sync_network(delta: float) -> void:
 	_net_sync_timer += delta
 	if _net_sync_timer >= 0.065:
-		_net_sync_timer = 0.0
-		NetRelay.broadcast_local_player_state({
-			"callsign": SaveState.callsign,
-			"pos": [snappedf(global_position.x, 0.01), snappedf(global_position.y, 0.01), snappedf(global_position.z, 0.01)],
-			"yaw": snappedf(rotation.y, 0.01),
-			"pitch": snappedf(head.rotation.x, 0.01),
-			"crouch": is_crouching or is_under_desk,
-			"hiding": is_hiding_in_locker,
-			"downed": is_downed,
-			"caged": is_caged,
-			"wounds": wounds,
-			"flash": flashlight_on,
-			"item": get_equipped_item()
-		})
+		broadcast_network_state_now()

@@ -1,6 +1,8 @@
 class_name GameSession
 extends Node3D
 
+const AndroidDevice := preload("res://scripts/autoload/android_device.gd")
+
 enum Phase { MAIN_MENU, PLAYING, TRANSITION, ENDED }
 
 var phase: Phase = Phase.MAIN_MENU
@@ -13,7 +15,13 @@ var hud: BrutalHud
 # Menu Diorama refs
 var _menu_cam: Camera3D = null
 var _menu_stalker: Node3D = null
-var _menu_time: float = 0.0
+var _menu_time := 0.0
+var _menu_anim: AnimationPlayer
+var _menu_pose: MonsterDirector.ListenerPose
+var _menu_rim: OmniLight3D
+var _menu_pointer := Vector2.ZERO
+var _menu_reaction := 0.0
+var _menu_stage := 0
 
 # Active Facility State (Zero Time Limit / Zero Day Cap!)
 var current_seed: int = 10707
@@ -39,6 +47,7 @@ var _lockers: Dictionary = {}
 var _hide_desks: Array[AABB] = []
 var _cabinets: Dictionary = {}
 var _flicker_lights: Array[Dictionary] = []
+var _fan_blades: Array[Node3D] = []
 var _world_pickups: Dictionary = {}
 var _flying_items: Array[Dictionary] = []
 var _active_flares: Array[Dictionary] = []
@@ -47,6 +56,8 @@ var _next_pickup_seq: int = 1
 var remote_listeners: Dictionary = {}
 var _snapshot_sent: Dictionary = {}
 var _jumpscare_active: bool = false
+var _spectate_cam: Camera3D = null
+var _spectate_peer_id: String = ""
 var _tut_start_pos: Vector3 = Vector3.ZERO
 var _tut_prev_flashlight: bool = true
 var _tut_prev_inv_count: int = 0
@@ -80,6 +91,12 @@ func _ready() -> void:
 	hud.name = "BrutalHud"
 	add_child(hud)
 	hud.bind_player(player)
+	hud.radio_pulsed.connect(_menu_signal)
+	hud.menu_noise.connect(func():
+		if phase == Phase.MAIN_MENU and _menu_reaction <= 0.0:
+			_menu_reaction = 0.52
+			_menu_stage = 0
+	)
 
 	player.interact_requested.connect(_on_player_interact)
 	player.item_dropped.connect(_on_player_item_dropped)
@@ -92,10 +109,12 @@ func _ready() -> void:
 	hud.restart_match_requested.connect(_on_restart_requested)
 	hud.return_to_menu_requested.connect(enter_main_menu)
 	hud.safe_code_submitted.connect(_on_safe_code_submitted)
+	hud.spectate_next_requested.connect(_cycle_spectator_target)
 
 	NetRelay.peer_updated.connect(_on_peer_updated)
 	NetRelay.peer_removed.connect(_on_peer_removed)
 	NetRelay.peer_voice_received.connect(_on_peer_voice)
+	hud._card_coop.hidden.connect(_stop_peer_voices)
 	NetRelay.remote_event_received.connect(_on_remote_event)
 	NetRelay.room_left.connect(_on_room_left)
 	NetRelay.host_migrated.connect(_on_host_migrated)
@@ -123,9 +142,14 @@ func _clear_world() -> void:
 	_hide_desks.clear()
 	_cabinets.clear()
 	_flicker_lights.clear()
+	_fan_blades.clear()
 	_menu_cam = null
 	_menu_stalker = null
+	_menu_pose = null
+	_menu_rim = null
+	_menu_anim = null
 	_snapshot_sent.clear()
+	_stop_spectating()
 
 
 # ===========================================================================
@@ -142,13 +166,21 @@ func enter_main_menu() -> void:
 		if is_instance_valid(rl):
 			rl.visible = false
 			rl.set_process(false)
-			var vp: Variant = rl.get("_voice_player")
-			if vp is AudioStreamPlayer3D and is_instance_valid(vp):
-				(vp as AudioStreamPlayer3D).stop()
+			rl._fan.stop()
+			rl.stop_voice()
 
 	var dio := FloorGenerator.build_menu_diorama(world_container)
 	_menu_cam = dio["camera"] as Camera3D
 	_menu_stalker = dio["stalker"] as Node3D
+	_menu_rim = dio["rim"]
+	_menu_anim = AssetLibrary.find_animation_player(_menu_stalker)
+	_menu_anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	_menu_pose = MonsterDirector.ListenerPose.new()
+	monster_director._find_skeleton(_menu_stalker).add_child(_menu_pose)
+	_menu_time = 0.0
+	_menu_pointer = Vector2.ZERO
+	_menu_reaction = 0.0
+	_menu_stage = 0
 	_flicker_lights = dio["flicker_lights"]
 	if SynthAudio.has_method("set_menu_music"):
 		SynthAudio.set_menu_music(true)
@@ -157,11 +189,52 @@ func enter_main_menu() -> void:
 	hud.show_main_menu()
 
 
+func _menu_signal(stage: int) -> void:
+	if phase != Phase.MAIN_MENU:
+		return
+	_menu_stage = stage
+	_menu_reaction = 2.1
+	var clip: String = ["Listen", "Echolocate", "Alert"][stage - 1]
+	var sound: String = ["monster_click_idle", "echolocate_click", "monster_breath_rasp"][stage - 1]
+	SynthAudio.play_2d(sound, -5.0, 0.92)
+	_menu_anim.play(clip, 0.16)
+
+
+func _update_menu(delta: float) -> void:
+	_menu_time += delta
+	var rm := SaveState.reduce_motion
+	if _menu_reaction > 0.0:
+		_menu_reaction = maxf(0.0, _menu_reaction - delta)
+		if _menu_reaction == 0.0 and _menu_stage != 0:
+			_menu_anim.play("Idle", 0.42)
+	var response := smoothstep(0.0, 0.48, _menu_reaction)
+	var approach := response * smoothstep(0.0, 0.65, 2.1 - _menu_reaction) if _menu_stage == 3 else 0.0
+	var vp := get_viewport()
+	var cursor := (vp.get_mouse_position() / vp.get_visible_rect().size - Vector2.ONE * 0.5).limit_length(0.5)
+	var follow := 1.0 - exp(-delta * 5.0)
+	_menu_pointer = _menu_pointer.lerp(Vector2.ZERO if rm else cursor, follow)
+	var sway := 0.0 if rm else sin(_menu_time * 0.55) * 0.018
+	_menu_cam.position = Vector3(-0.15 + sway + _menu_pointer.x * 0.12, 1.84 - _menu_pointer.y * 0.08, 2.48)
+	if not rm:
+		_menu_cam.fov = 42.0 - 5.0 * approach
+	else:
+		_menu_cam.fov = 42.0
+	var turn := _menu_pointer.x * 0.64 - 0.17
+	if _menu_stage == 0:
+		turn -= response * 0.32
+	_menu_pose.bearing = lerpf(_menu_pose.bearing, lerpf(turn, -0.14, approach), follow)
+	_menu_rim.light_energy = 2.7 + response * 1.4 + approach * 2.0
+
+
 func _on_start_solo(diff: int) -> void:
 	NetRelay.start_solo_mode()
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
-	start_match(rng.randi_range(10000, 999999), diff)
+	var seed_val := rng.randi_range(10000, 999999)
+	if DisplayServer.get_name() != "headless":
+		hud.show_loading_curtain(true)
+		await get_tree().process_frame
+	start_match(seed_val, diff)
 
 
 func _on_start_coop_host(diff: int) -> void:
@@ -171,6 +244,9 @@ func _on_start_coop_host(diff: int) -> void:
 	rng.randomize()
 	var s := rng.randi_range(10000, 999999)
 	NetRelay.send_game_event("start_match", {"seed": s, "diff": diff})
+	if DisplayServer.get_name() != "headless":
+		hud.show_loading_curtain(true)
+		await get_tree().process_frame
 	start_match(s, diff)
 
 
@@ -192,6 +268,8 @@ func start_match(seed_val: int, difficulty: int) -> void:
 	phase = Phase.PLAYING
 	if SynthAudio.has_method("set_menu_music"):
 		SynthAudio.set_menu_music(false)
+	SynthAudio.update_chase_music(1.0, false, 999.0)
+	player.set_chase_tension(false, 999.0)
 	_jumpscare_active = false
 	current_seed = seed_val
 	current_difficulty = difficulty
@@ -217,6 +295,7 @@ func start_match(seed_val: int, difficulty: int) -> void:
 	_hide_desks = _map_data["hide_desks"]
 	_cabinets = _map_data["cabinets"]
 	_flicker_lights = _map_data["flicker_lights"]
+	_fan_blades = _map_data.get("fan_blades", [])
 
 	# Open Holding Cage door initially until someone is captured into it!
 	_set_holding_cage_locked(false)
@@ -236,6 +315,7 @@ func start_match(seed_val: int, difficulty: int) -> void:
 	player.head.rotation.x = 0.0
 	player.controls_enabled = true
 	player.camera.make_current()
+	AcousticBus.set_listener_position(player.head.global_position)
 
 	var peer_idx := 1
 	for pid in remote_listeners.keys():
@@ -247,6 +327,7 @@ func start_match(seed_val: int, difficulty: int) -> void:
 			var rpos: Vector3 = spawns[rl_idx]
 			rl.global_position = rpos
 			rl._target_pos = rpos
+			rl.stop_voice()
 			rl.set_process(true)
 			rl.visible = not rl.is_hiding
 			peer_idx += 1
@@ -279,6 +360,18 @@ func start_match(seed_val: int, difficulty: int) -> void:
 	hud.start_tutorial_if_needed(false)
 
 
+func _animate_prop(node: Node3D, property: NodePath, target: float) -> void:
+	var previous := node.get_meta("motion", null) as Tween if node.has_meta("motion") else null
+	if previous != null and previous.is_valid():
+		previous.kill()
+	var start := float(node.get_indexed(property))
+	var motion := node.create_tween()
+	node.set_meta("motion", motion)
+	for i in range(1, 5):
+		var value := lerpf(start, target, smoothstep(0, 4, i))
+		motion.tween_property(node, property, value, 0.0).set_delay(1.0 / 12.0)
+
+
 func _set_holding_cage_locked(locked: bool) -> void:
 	if _holding_cage.is_empty():
 		return
@@ -286,7 +379,7 @@ func _set_holding_cage_locked(locked: bool) -> void:
 	var piv := _holding_cage.get("door_pivot") as Node3D
 	var dsh := _holding_cage.get("door_shape") as CollisionShape3D
 	if piv != null:
-		piv.rotation.y = 0.0 if locked else -1.48
+		_animate_prop(piv, ^"rotation:y", 0.0 if locked else -1.48)
 	if dsh != null:
 		dsh.disabled = not locked
 
@@ -344,6 +437,8 @@ func _raycast_interactable(origin: Vector3, dir: Vector3) -> Node:
 
 
 func _build_aim_prompt_for(col: Node) -> String:
+	if player.is_dead:
+		return ""
 	if player.is_downed:
 		if player.has_item_in_inventory("syringe") >= 0:
 			return Loc.t("PROMPT_SELF_REVIVE")
@@ -405,13 +500,21 @@ func _build_aim_prompt_for(col: Node) -> String:
 			return Loc.t("PROMPT_EXIT_LOCKED") % rem
 		"ally":
 			var pid := str(col.get_meta("peer_id"))
-			if remote_listeners.has(pid) and (remote_listeners[pid] as RemoteListener).is_downed:
-				return Loc.t("PROMPT_REVIVE_ALLY") % (remote_listeners[pid] as RemoteListener).callsign
+			if remote_listeners.has(pid):
+				var ally := remote_listeners[pid] as RemoteListener
+				if ally.is_downed and not ally.is_dead:
+					return Loc.t("PROMPT_REVIVE_ALLY") % ally.callsign
 	return ""
 
 
+func _record_double_tap_hint_progress() -> void:
+	if SaveState != null and SaveState.double_tap_hints_done < 3:
+		SaveState.double_tap_hints_done += 1
+		SaveState.save_profile()
+
+
 func _on_player_interact(aim_origin: Vector3, aim_dir: Vector3) -> void:
-	if phase != Phase.PLAYING:
+	if phase != Phase.PLAYING or player == null or player.is_dead:
 		return
 
 	# Self-revive with Adrenaline Syringe when downed!
@@ -431,7 +534,7 @@ func _on_player_interact(aim_origin: Vector3, aim_dir: Vector3) -> void:
 			lk["occupied"] = false
 			var door_piv := lk.get("door_pivot") as Node3D
 			if is_instance_valid(door_piv):
-				door_piv.rotation.y = 0.0
+				_animate_prop(door_piv, ^"rotation:y", 0.0)
 			player.exit_locker(lk["exit_pos"])
 			SynthAudio.play_3d("locker_clang", lk["exit_pos"], -5.0, 1.05)
 			AcousticBus.emit_noise(lk["exit_pos"], 5.0, 0.25, "locker")
@@ -456,6 +559,7 @@ func _on_player_interact(aim_origin: Vector3, aim_dir: Vector3) -> void:
 				return
 			SynthAudio.play_2d("item_pickup", -3.0)
 			_remove_world_pickup(pid)
+			_record_double_tap_hint_progress()
 			hud.advance_tutorial_if_step(2)
 			NetRelay.send_game_event("pickup_taken", {"pid": pid, "iid": iid})
 			if iid == "code_note":
@@ -467,18 +571,22 @@ func _on_player_interact(aim_origin: Vector3, aim_dir: Vector3) -> void:
 		"door":
 			var did := str(col.get_meta("door_id"))
 			_toggle_door(did, true)
+			_record_double_tap_hint_progress()
 
 		"vent":
 			var vid := str(col.get_meta("vent_id"))
 			var silent := (held == "screwdriver" or player.has_item_in_inventory("screwdriver") >= 0)
 			_open_vent_hatch(vid, silent, true)
+			_record_double_tap_hint_progress()
 
 		"pa_intercom":
 			var paid := str(col.get_meta("pa_id"))
 			_trigger_pa_intercom(paid, true)
+			_record_double_tap_hint_progress()
 
 		"cage_door":
 			_unlock_holding_cage(true)
+			_record_double_tap_hint_progress()
 
 		"locker":
 			var lid := str(col.get_meta("locker_id"))
@@ -488,40 +596,48 @@ func _on_player_interact(aim_origin: Vector3, aim_dir: Vector3) -> void:
 				lk["occupied"] = true
 				var door_piv := lk.get("door_pivot") as Node3D
 				if is_instance_valid(door_piv):
-					door_piv.rotation.y = 0.14
+					_animate_prop(door_piv, ^"rotation:y", 0.14)
 				player.enter_locker(lid, lk["inside_pos"], float(lk["look_yaw"]))
 				SynthAudio.play_3d("locker_clang", lk["exit_pos"], -4.0)
 				AcousticBus.emit_noise(lk["exit_pos"], 5.5, 0.28, "locker")
 				monster_director.notify_player_hid_in_locker(lid, prev_pos)
+				_record_double_tap_hint_progress()
 
 		"cabinet":
 			var cid := str(col.get_meta("cabinet_id"))
 			_open_cabinet(cid, true)
+			_record_double_tap_hint_progress()
 
 		"safe":
 			if not safe_opened:
 				hud.open_safe_modal(player.known_safe_code)
+				_record_double_tap_hint_progress()
 
 		"generator":
 			if not power_restored:
 				if held == "fuse":
 					player.consume_equipped_item()
 					_activate_generator(true)
+					_record_double_tap_hint_progress()
 				else:
 					hud.show_toast(Loc.t("PROMPT_GEN_NEED_FUSE"))
 
 		"exit_gate":
 			_interact_exit_gate(held)
+			_record_double_tap_hint_progress()
 
 		"ally":
 			var peer_id := str(col.get_meta("peer_id"))
-			if remote_listeners.has(peer_id) and (remote_listeners[peer_id] as RemoteListener).is_downed:
-				var full_heal := false
-				if held in ["medkit", "syringe"]:
-					player.consume_equipped_item()
-					full_heal = true
-				SynthAudio.play_2d("item_pickup", -1.5, 1.2)
-				NetRelay.send_game_event("revive_peer", {"target_id": peer_id, "heal": full_heal})
+			if remote_listeners.has(peer_id):
+				var ally := remote_listeners[peer_id] as RemoteListener
+				if ally.is_downed and not ally.is_dead:
+					var full_heal := false
+					if held in ["medkit", "syringe"]:
+						player.consume_equipped_item()
+						full_heal = true
+					SynthAudio.play_2d("item_pickup", -1.5, 1.2)
+					NetRelay.send_game_event("revive_peer", {"target_id": peer_id, "heal": full_heal})
+					_record_double_tap_hint_progress()
 
 
 func _open_vent_hatch(vent_id: String, silent: bool, broadcast: bool) -> void:
@@ -579,7 +695,7 @@ func _unlock_holding_cage(broadcast: bool) -> void:
 	player.is_caged = false
 	var cpos: Vector3 = _holding_cage["outside_pos"]
 	SynthAudio.play_3d("padlock_open", cpos + Vector3(0, 1.2, 0), -1.0)
-	SynthAudio.play_3d("door_creak", cpos + Vector3(0, 1.2, 0), -2.0, 0.9)
+	SynthAudio.play_3d("door_creak", cpos + Vector3(0, 1.2, 0), -7.5, 0.9)
 	if broadcast:
 		AcousticBus.emit_noise(cpos, 8.5, 0.42, "cage_latch")
 		NetRelay.send_game_event("cage_unlocked", {})
@@ -605,7 +721,7 @@ func _toggle_door(door_id: String, broadcast: bool) -> void:
 			var next_open := not bool(d["is_open"])
 			d["is_open"] = next_open
 			d["target_angle"] = -1.52 if next_open else 0.0
-			SynthAudio.play_3d("door_creak", d["world_pos"] + Vector3(0, 1.2, 0), -3.0)
+			SynthAudio.play_3d("door_creak" if next_open else "door_close", d["world_pos"] + Vector3(0, 1.2, 0), -7.5)
 			if broadcast:
 				AcousticBus.emit_noise(d["world_pos"], 6.0, 0.30, "door")
 				NetRelay.send_game_event("door_toggle", {"id": door_id, "open": next_open})
@@ -621,7 +737,7 @@ func _open_cabinet(cab_id: String, broadcast: bool) -> void:
 	c["is_open"] = true
 	var dp := c["drawer_pivot"] as Node3D
 	if dp != null:
-		dp.position.z -= 0.34
+		_animate_prop(dp, ^"position:z", dp.position.z - 0.34)
 	SynthAudio.play_3d("drawer_slide", (c["node"] as Node3D).global_position + Vector3(0, 0.7, 0), -3.0)
 	var loot := str(c["loot_item"])
 	if not loot.is_empty():
@@ -649,7 +765,7 @@ func _unlock_safe(broadcast: bool) -> void:
 	if snode != null:
 		var spiv := AssetLibrary.find_child_by_prefix(snode, "SafeDoorPivot") as Node3D
 		if spiv != null:
-			spiv.rotation.y = -1.65
+			_animate_prop(spiv, ^"rotation:y", -1.65)
 	var kpos: Vector3 = _map_data["safe_key_pos"]
 	_spawn_world_pickup("key", kpos + Vector3(-0.35, -0.04, 0.0), "safe_master_key")
 	SynthAudio.play_3d("padlock_open", kpos, 0.0)
@@ -737,15 +853,20 @@ func _trigger_victory(broadcast: bool) -> void:
 	if phase != Phase.PLAYING:
 		return
 	phase = Phase.ENDED
+	_stop_peer_voices()
+	_stop_spectating()
 	gate_opening = true
 	SynthAudio.update_chase_music(1.0, false, 999.0)
 	player.set_chase_tension(false, 999.0)
 	SynthAudio.play_2d("victory_airlock", 2.0)
 	monster_director.clear_stalker()
 	SaveState.record_escape(match_elapsed_sec)
+	var ask_review := SaveState.record_match_finished(true, match_elapsed_sec)
 	if broadcast:
 		NetRelay.send_game_event("victory", {"elapsed": match_elapsed_sec})
 	hud.show_end_screen(true, match_elapsed_sec)
+	if ask_review:
+		AndroidDevice.request_in_app_review()
 
 
 # ===========================================================================
@@ -903,7 +1024,16 @@ func _update_sound_hazards_and_pa(delta: float) -> void:
 # ===========================================================================
 # 5. TIME-FREE WOUNDS, SURGICAL HOLDING CAGE & CO-OP TEAMMATE RESCUE
 # ===========================================================================
+func _begin_catch_view() -> void:
+	monster_director.trigger_jumpscare_pose(player.camera)
+	# The current camera keeps rendering. Hide its attached lights and hands
+	# without changing the flashlight switch or the player's inventory.
+	player.camera.hide()
+	hud.hide()
+
+
 func _reset_player_jumpscare_camera() -> void:
+	hud.show()
 	if player == null or not is_instance_valid(player):
 		return
 	player._cam_trauma = 0.0
@@ -911,6 +1041,7 @@ func _reset_player_jumpscare_camera() -> void:
 	if player.head != null and is_instance_valid(player.head):
 		player.head.rotation.x = 0.0
 	if player.camera != null and is_instance_valid(player.camera):
+		player.camera.show()
 		player.camera.fov = ListenerPlayer.BASE_FOV
 		player.camera.position = Vector3.ZERO
 		player.camera.rotation = Vector3.ZERO
@@ -918,45 +1049,47 @@ func _reset_player_jumpscare_camera() -> void:
 		player.camera.v_offset = 0.0
 
 
+func _frame_catch(t: float) -> void:
+	var cam := player.camera
+	monster_director.sample_jumpscare(t)
+	var target := monster_director.get_jumpscare_head_world_pos()
+	if (cam.global_position - target).cross(Vector3.UP).length_squared() > 0.001:
+		cam.look_at(target, Vector3.UP)
+	if SaveState.reduce_motion:
+		cam.fov = 58.0
+		return
+
+	# The first hit jars the camera, then the grip holds it dead still.
+	# Follow the head snap with a second, much closer pull into the grille.
+	var grab := smoothstep(0.15, 0.25, t)
+	var pull := smoothstep(0.605, 0.72, t)
+	var kick := grab * (1.0 - smoothstep(0.25, 0.35, t))
+	var twist := smoothstep(0.48, 0.55, t) - pull
+	cam.fov = 67.0 - 13.0 * grab - 23.0 * pull - 5.0 * kick - 13.0 * smoothstep(0.735, 0.84, t)
+	cam.rotate_object_local(Vector3.RIGHT, -0.046 * kick + 0.015 * twist)
+	cam.rotate_object_local(Vector3.FORWARD, 0.075 * kick - 0.098 * twist + 0.055 * pull)
+
+
 func _play_catch_jumpscare() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	var duration := 0.85
+	# The 51-frame Attack clip, the lens and the sounds share one clock.
 	var elapsed := 0.0
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
-	while elapsed < duration:
-		if not is_inside_tree() or phase != Phase.PLAYING or not _jumpscare_active:
+	var previous := -1.0
+	while elapsed < 0.85 and phase == Phase.PLAYING and _jumpscare_active:
+		if not is_inside_tree() or not is_instance_valid(player) or not is_instance_valid(monster_director):
 			return
-		var dt := get_process_delta_time()
-		elapsed += dt
-		if player != null and is_instance_valid(player) and player.camera != null and is_instance_valid(player.camera) and player.camera.is_inside_tree():
-			if SaveState.reduce_motion:
-				player.camera.fov = 50.0
-			else:
-				var fov_t := clampf(elapsed / 0.11, 0.0, 1.0)
-				var ease_out := 1.0 - pow(1.0 - fov_t, 3.0)
-				player.camera.fov = lerpf(ListenerPlayer.BASE_FOV, 50.0, ease_out)
-			player.camera.h_offset = 0.0
-			player.camera.v_offset = 0.0
-			if monster_director != null and is_instance_valid(monster_director) and monster_director.stalker_node != null and is_instance_valid(monster_director.stalker_node):
-				var head_target := monster_director.get_jumpscare_head_world_pos()
-				var to_head := head_target - player.camera.global_position
-				if to_head.length_squared() > 0.001:
-					var dir := to_head.normalized()
-					var up_vec := Vector3.UP
-					if absf(dir.dot(Vector3.UP)) > 0.99:
-						up_vec = Vector3.FORWARD if absf(dir.dot(Vector3.FORWARD)) <= 0.99 else Vector3.RIGHT
-					player.camera.look_at(head_target, up_vec)
-			if not SaveState.reduce_motion:
-				var decay := 1.0 - 0.35 * clampf(elapsed / duration, 0.0, 1.0)
-				var pitch_shake := clampf((sin(elapsed * 53.0) * 0.018 + rng.randf_range(-0.007, 0.007)) * decay, -0.03, 0.03)
-				var yaw_shake := clampf((cos(elapsed * 47.0) * 0.016 + rng.randf_range(-0.007, 0.007)) * decay, -0.03, 0.03)
-				var roll_shake := clampf(sin(elapsed * 61.0) * 0.014 * decay, -0.03, 0.03)
-				player.camera.rotate_object_local(Vector3.RIGHT, pitch_shake)
-				player.camera.rotate_object_local(Vector3.UP, yaw_shake)
-				player.camera.rotate_object_local(Vector3.FORWARD, roll_shake)
+		_frame_catch(elapsed)
+		if previous < 0.15 and elapsed >= 0.15:
+			SynthAudio.play_2d("jumpscare_screech", -3.0, 0.91)
+		if previous < 0.64 and elapsed >= 0.64:
+			# The thud peaks 60 ms into the recording, at the final strike.
+			SynthAudio.play_2d("catch_slam", -1.0)
+			if SaveState.haptics_enabled and OS.get_name() == "Android":
+				Input.vibrate_handheld(110)
+		previous = elapsed
 		await get_tree().process_frame
+		elapsed += get_process_delta_time()
 
 
 func _on_local_player_caught() -> void:
@@ -973,57 +1106,200 @@ func _on_local_player_caught() -> void:
 	player.velocity = Vector3.ZERO
 	player._cam_trauma = 0.0
 
-	SynthAudio.play_2d("jumpscare_screech", 3.5)
-	SynthAudio.play_2d("catch_slam", 3.0)
-	if monster_director != null and is_instance_valid(monster_director) and player.camera != null and is_instance_valid(player.camera):
-		monster_director.trigger_jumpscare_pose(player.camera)
-	hud.play_jumpscare_flash(0.85)
-	if SaveState.haptics_enabled and OS.get_name() == "Android":
-		Input.vibrate_handheld(260)
-
+	SynthAudio.update_chase_music(1.0, false, 999.0)
+	SynthAudio.play_2d("flashlight_click", -4.0, 0.72)
+	_begin_catch_view()
 	await _play_catch_jumpscare()
 	if not is_inside_tree() or not is_instance_valid(player):
 		return
 
-	if monster_director != null and is_instance_valid(monster_director):
-		monster_director.end_jumpscare_pose()
 	_reset_player_jumpscare_camera()
+	if not _jumpscare_active:
+		return
+	if is_instance_valid(monster_director):
+		monster_director.end_jumpscare_pose()
 	_jumpscare_active = false
 
 	if phase != Phase.PLAYING:
 		return
 
-	# Co-op Mode: Enter downed crawling state so friends can revive you (or self-revive with Syringe!)
-	if not NetRelay.room_code.is_empty() and _any_remote_teammate_active():
-		player.is_downed = true
-		player.downed_timer = 90.0
-		player.controls_enabled = true
+	# 2-Strike Co-op & Solo Rule:
+	# - Catch #1 (wounds == 0): In Co-op with active teammates -> SOS downed crawl (75s).
+	#   Solo or last active -> Holding Cage once (wounds becomes 1).
+	# - Catch #2 (wounds >= 1): PERMANENT elimination! Drops all items on the floor, enters
+	#   Spectator Mode if living teammates remain, or ends the match if the whole squad is dead.
+	if player.wounds >= 1:
+		_eliminate_local_player()
 		return
 
-	# Solo (or last standing survivor): If not yet critically wounded, Specimen-07 locks you in the Surgical Holding Cage!
-	if player.wounds < 1:
-		_capture_into_holding_cage()
-	else:
-		_trigger_game_over()
+	if not NetRelay.room_code.is_empty() and _any_remote_teammate_active():
+		player.is_downed = true
+		player.downed_timer = 75.0
+		player.controls_enabled = true
+		player.broadcast_network_state_now()
+		return
+
+	_capture_into_holding_cage()
 
 
 func _any_remote_teammate_active() -> bool:
 	for pid in remote_listeners.keys():
 		var rp: RemoteListener = remote_listeners[pid]
-		if is_instance_valid(rp) and not rp.is_downed and not rp.is_frozen:
+		if is_instance_valid(rp) and not rp.is_dead and not rp.is_downed and not rp.is_frozen:
 			return true
 	return false
+
+
+func _any_remote_teammate_living() -> bool:
+	for pid in remote_listeners.keys():
+		var rp: RemoteListener = remote_listeners[pid]
+		if is_instance_valid(rp) and not rp.is_dead and not rp.is_frozen:
+			return true
+	return false
+
+
+func _get_living_remote_peer_ids() -> Array[String]:
+	var ids: Array[String] = []
+	for pid in remote_listeners.keys():
+		var rp: RemoteListener = remote_listeners[pid]
+		if is_instance_valid(rp) and not rp.is_dead and not rp.is_frozen:
+			ids.append(str(pid))
+	ids.sort()
+	return ids
 
 
 func _first_downed_ally_name() -> String:
 	for pid in remote_listeners.keys():
 		var rp: RemoteListener = remote_listeners[pid]
-		if is_instance_valid(rp) and (rp.is_downed or rp.is_caged):
+		if is_instance_valid(rp) and not rp.is_dead and (rp.is_downed or rp.is_caged):
 			return rp.callsign
 	return ""
 
 
+func _drop_all_carried_items_on_death() -> void:
+	if player == null:
+		return
+	var base_pos := player.global_position + Vector3(0, 0.08, 0)
+	var drop_idx := 0
+	var dropped_any := false
+	for i in range(ListenerPlayer.MAX_SLOTS):
+		var iid := player.inventory[i]
+		if iid.is_empty():
+			continue
+		player.inventory[i] = ""
+		dropped_any = true
+		var ang := float(drop_idx) * (TAU / 5.0)
+		var off := Vector3(cos(ang) * 0.42, 0.0, sin(ang) * 0.42)
+		var dpos := base_pos + off
+		var pid := "death_%s_%d_%d" % [SaveState.player_id, Time.get_ticks_msec(), _next_pickup_seq]
+		_next_pickup_seq += 1
+		_spawn_world_pickup(iid, dpos, pid)
+		NetRelay.send_game_event("spawn_pickup", {"pid": pid, "iid": iid, "pos": [dpos.x, dpos.y, dpos.z]})
+		drop_idx += 1
+	if dropped_any:
+		player._refresh_held_model()
+		player.inventory_changed.emit()
+
+
+func _eliminate_local_player() -> void:
+	if player == null or player.is_dead:
+		return
+	SynthAudio.update_chase_music(1.0, false, 999.0)
+	player.set_chase_tension(false, 999.0)
+	_drop_all_carried_items_on_death()
+	player.is_dead = true
+	player.is_downed = false
+	player.is_caged = false
+	player.is_hiding_in_locker = false
+	player.flashlight_on = false
+	player.controls_enabled = false
+	player.touch_sprinting = false
+	player.touch_move_vec = Vector2.ZERO
+	player.velocity = Vector3.ZERO
+	player.col_shape.disabled = true
+	player.visible = false
+	player.broadcast_network_state_now()
+	NetRelay.send_game_event("player_died", {"callsign": SaveState.callsign})
+
+	if not NetRelay.room_code.is_empty() and _any_remote_teammate_living():
+		_enter_spectator_mode()
+	else:
+		_trigger_game_over(true)
+
+
+func _enter_spectator_mode() -> void:
+	var living := _get_living_remote_peer_ids()
+	if living.is_empty():
+		_trigger_game_over(true)
+		return
+	_spectate_peer_id = living[0]
+	if _spectate_cam == null or not is_instance_valid(_spectate_cam):
+		_spectate_cam = Camera3D.new()
+		_spectate_cam.fov = 74.0
+		_spectate_cam.near = 0.05
+		_spectate_cam.far = 36.0
+		add_child(_spectate_cam)
+	_spectate_cam.make_current()
+	var target_rl: RemoteListener = remote_listeners[_spectate_peer_id]
+	hud.set_spectator_target(target_rl.callsign)
+	hud.show_toast(Loc.t("TOAST_ELIMINATED"))
+
+
+func _cycle_spectator_target() -> void:
+	if player == null or not player.is_dead or phase != Phase.PLAYING:
+		return
+	var living := _get_living_remote_peer_ids()
+	if living.is_empty():
+		_trigger_game_over(false)
+		return
+	var cur := living.find(_spectate_peer_id)
+	_spectate_peer_id = living[(cur + 1) % living.size()]
+	var target_rl: RemoteListener = remote_listeners[_spectate_peer_id]
+	hud.set_spectator_target(target_rl.callsign)
+
+
+func _stop_spectating() -> void:
+	_spectate_peer_id = ""
+	if _spectate_cam != null and is_instance_valid(_spectate_cam):
+		_spectate_cam.queue_free()
+	_spectate_cam = null
+	if hud != null:
+		hud.set_spectator_target("")
+
+
+func _update_spectator_camera(delta: float) -> void:
+	if _spectate_cam == null or not is_instance_valid(_spectate_cam):
+		return
+	var living := _get_living_remote_peer_ids()
+	if living.is_empty():
+		_trigger_game_over(false)
+		return
+	if not remote_listeners.has(_spectate_peer_id) or not (_spectate_peer_id in living):
+		_spectate_peer_id = living[0]
+		hud.set_spectator_target((remote_listeners[_spectate_peer_id] as RemoteListener).callsign)
+	var rl: RemoteListener = remote_listeners[_spectate_peer_id]
+	if not is_instance_valid(rl):
+		return
+	# Smooth third-person over-shoulder spectator view behind the living teammate
+	var fwd := Vector3(-sin(rl.rotation.y), 0.0, -cos(rl.rotation.y))
+	var desired := rl.global_position + Vector3(0.0, 1.85, 0.0) - fwd * 1.95
+	var look_pt := rl.global_position + Vector3(0.0, 1.38, 0.0) + fwd * 2.5
+	var alpha := 1.0 - exp(-delta * 10.0)
+	if _spectate_cam.global_position.distance_to(desired) > 6.0:
+		_spectate_cam.global_position = desired
+	else:
+		_spectate_cam.global_position = _spectate_cam.global_position.lerp(desired, alpha)
+	if (_spectate_cam.global_position - look_pt).cross(Vector3.UP).length_squared() > 0.001:
+		_spectate_cam.look_at(look_pt, Vector3.UP)
+	AcousticBus.set_listener_position(_spectate_cam.global_position)
+
+
 func _capture_into_holding_cage() -> void:
+	if player == null or player.is_dead:
+		return
+	if player.wounds >= 1:
+		_eliminate_local_player()
+		return
 	phase = Phase.TRANSITION
 	SynthAudio.update_chase_music(1.0, false, 999.0)
 	player.set_chase_tension(false, 999.0)
@@ -1054,33 +1330,62 @@ func _capture_into_holding_cage() -> void:
 	phase = Phase.PLAYING
 
 
-func _trigger_game_over() -> void:
+func _trigger_game_over(broadcast: bool = true) -> void:
+	if phase == Phase.ENDED:
+		return
 	phase = Phase.ENDED
+	_stop_peer_voices()
+	_stop_spectating()
 	SynthAudio.update_chase_music(1.0, false, 999.0)
 	player.set_chase_tension(false, 999.0)
 	player.is_dead = true
+	player.is_downed = false
 	player.controls_enabled = false
+	if broadcast and not NetRelay.room_code.is_empty():
+		NetRelay.send_game_event("game_over", {})
 	monster_director.clear_stalker()
-	hud.show_end_screen(false, match_elapsed_sec)
+	var ask_review := SaveState.record_match_finished(false, match_elapsed_sec)
+	hud.show_end_screen(false, match_elapsed_sec, not NetRelay.room_code.is_empty())
+	if ask_review:
+		AndroidDevice.request_in_app_review()
 
 
 # ===========================================================================
 # 6. RUNTIME LOOP & CO-OP REPLICATION
 # ===========================================================================
+var _prop_elapsed := 0.0
+
 func _process(delta: float) -> void:
+	_prop_elapsed += delta
+	var prop_step := _prop_elapsed - fmod(_prop_elapsed, 1.0 / 12.0)
+	_prop_elapsed -= prop_step
 	var t_now := Time.get_ticks_msec() * 0.001
+	var rm := SaveState.reduce_motion
 	for fl in _flicker_lights:
 		var omni := fl["light"] as OmniLight3D
 		if is_instance_valid(omni):
 			var ph := float(fl["phase"])
 			var wave := sin(t_now * 7.3 + ph) * sin(t_now * 19.1 + ph * 2.0)
-			omni.light_energy = float(fl["base_energy"]) * (0.55 if wave > 0.72 else 1.0)
+			var dipped := (not rm) and (wave > 0.72)
+			var was_dipped := bool(fl.get("was_dipped", false))
+			fl["was_dipped"] = dipped
+			omni.light_energy = float(fl["base_energy"]) * (0.42 if dipped else 1.0)
+			if dipped and not was_dipped and phase == Phase.PLAYING and player != null:
+				SynthAudio.play_lamp_flicker(omni.global_position, player.global_position)
+			var halo: Variant = fl.get("halo", null)
+			if halo is MeshInstance3D and is_instance_valid(halo):
+				(halo as MeshInstance3D).visible = not dipped
+
+	if not rm:
+		for fb in _fan_blades:
+			if is_instance_valid(fb):
+				fb.rotation.z += prop_step * 11.5
 
 	if phase == Phase.MAIN_MENU:
-		_menu_time += delta
 		if _menu_cam != null:
-			_menu_cam.position.x = -0.15 + sin(_menu_time * 0.55) * 0.08
-			_menu_cam.position.y = 1.48 + cos(_menu_time * 0.42) * 0.04
+			_update_menu(delta)
+			if prop_step > 0.0:
+				_menu_anim.advance(prop_step)
 		return
 
 	if gate_opening and _map_data.has("exit_gate"):
@@ -1089,9 +1394,9 @@ func _process(delta: float) -> void:
 			var dl := AssetLibrary.find_child_by_prefix(gate, "DoorLeft") as Node3D
 			var dr := AssetLibrary.find_child_by_prefix(gate, "DoorRight") as Node3D
 			if dl != null:
-				dl.position.x = move_toward(dl.position.x, -1.15, delta * 1.2)
+				dl.position.x = move_toward(dl.position.x, -1.15, prop_step * 1.2)
 			if dr != null:
-				dr.position.x = move_toward(dr.position.x, 1.15, delta * 1.2)
+				dr.position.x = move_toward(dr.position.x, 1.15, prop_step * 1.2)
 
 	if phase != Phase.PLAYING:
 		return
@@ -1101,7 +1406,7 @@ func _process(delta: float) -> void:
 	for d in _doors:
 		var piv := d["pivot"] as Node3D
 		if is_instance_valid(piv):
-			d["angle"] = move_toward(float(d["angle"]), float(d["target_angle"]), delta * 5.4)
+			d["angle"] = move_toward(float(d["angle"]), float(d["target_angle"]), prop_step * 5.4)
 			piv.rotation.y = float(d["angle"])
 
 	var under := false
@@ -1111,25 +1416,34 @@ func _process(delta: float) -> void:
 			break
 	player.is_under_desk = under
 
+	if player.is_dead:
+		_update_spectator_camera(delta)
+		_update_flying_items_and_flares(delta)
+		var spec_dist := 999.0
+		if remote_listeners.has(_spectate_peer_id) and is_instance_valid(remote_listeners[_spectate_peer_id]) and monster_director.stalker_node != null:
+			spec_dist = monster_director.stalker_node.global_position.distance_to((remote_listeners[_spectate_peer_id] as RemoteListener).global_position)
+		hud.update_runtime_hud(delta, current_difficulty, monster_director.state, spec_dist, _first_downed_ally_name())
+		return
+
 	if player.is_downed:
 		player.downed_timer -= delta
 		if player.downed_timer <= 0.0:
 			if player.wounds < 1:
 				_capture_into_holding_cage()
-			elif not _any_remote_teammate_active():
-				_trigger_game_over()
 			else:
-				_capture_into_holding_cage()
+				_eliminate_local_player()
 			return
 		elif not _any_remote_teammate_active() and player.has_item_in_inventory("syringe") < 0:
 			if player.wounds < 1:
 				_capture_into_holding_cage()
 			else:
-				_trigger_game_over()
+				_eliminate_local_player()
 			return
 
 	_update_flying_items_and_flares(delta)
 	_update_sound_hazards_and_pa(delta)
+	if _jumpscare_active:
+		return
 
 	var col := _raycast_interactable(player.camera.global_position, -player.camera.global_transform.basis.z)
 	hud.set_aim_prompt(_build_aim_prompt_for(col))
@@ -1138,6 +1452,7 @@ func _process(delta: float) -> void:
 	var in_chase := (monster_director.state == MonsterDirector.STATE_CHASE)
 	SynthAudio.update_tension_heartbeat(delta, s_dist, in_chase)
 	SynthAudio.update_chase_music(delta, in_chase, s_dist)
+	SynthAudio.update_bunker_ambience(delta, player.global_position, in_chase)
 	player.set_chase_tension(in_chase, s_dist)
 	hud.set_sector_name(FloorGenerator.get_sector_at(player.global_position, Loc.current_lang))
 	_update_tutorial_progression()
@@ -1160,7 +1475,7 @@ func _update_tutorial_progression() -> void:
 	_tut_prev_flashlight = player.flashlight_on
 	_tut_prev_inv_count = inv_count
 
-	if player.is_holding_breath or player.is_hiding_in_locker:
+	if player.cooling_off or player.is_hiding_in_locker:
 		hud.advance_tutorial_if_step(3)
 
 
@@ -1178,6 +1493,7 @@ func _on_peer_updated(peer_id: String, state: Dictionary) -> void:
 		if phase == Phase.MAIN_MENU:
 			rl.visible = false
 			rl.set_process(false)
+			rl._fan.stop()
 		remote_listeners[peer_id] = rl
 		# Late-join friend: hand them the full live match state so they drop into the ongoing descent!
 		if NetRelay.is_host and phase != Phase.MAIN_MENU and not _snapshot_sent.has(peer_id):
@@ -1274,7 +1590,7 @@ func _apply_match_snapshot(d: Dictionary) -> void:
 		if bool(d.get("victory", false)):
 			_trigger_victory(false)
 		else:
-			_trigger_game_over()
+			_trigger_game_over(false)
 
 
 func _clear_remote_listeners() -> void:
@@ -1313,13 +1629,22 @@ func _on_peer_removed(peer_id: String) -> void:
 		if is_instance_valid(rl):
 			rl.queue_free()
 		remote_listeners.erase(peer_id)
+	if phase == Phase.PLAYING and player != null and player.is_dead and not _any_remote_teammate_living():
+		_trigger_game_over(false)
 
 
-func _on_peer_voice(peer_id: String, pcm8: PackedByteArray, _lvl: float) -> void:
-	if phase == Phase.MAIN_MENU:
+func _stop_peer_voices() -> void:
+	for rl in remote_listeners.values():
+		rl.stop_voice()
+
+
+func _on_peer_voice(peer_id: String, pcm8: PackedByteArray, lvl: float) -> void:
+	if phase == Phase.ENDED or not remote_listeners.has(peer_id):
 		return
-	if remote_listeners.has(peer_id):
-		(remote_listeners[peer_id] as RemoteListener).play_voice_packet(pcm8)
+	var lobby := phase == Phase.MAIN_MENU
+	if lobby and not hud._card_coop.is_visible_in_tree():
+		return
+	(remote_listeners[peer_id] as RemoteListener).play_voice_packet(pcm8, lvl, lobby)
 
 
 func _on_remote_event(_from_id: String, ev: String, data: Dictionary) -> void:
@@ -1333,12 +1658,16 @@ func _on_remote_event(_from_id: String, ev: String, data: Dictionary) -> void:
 		"noise":
 			if typeof(data.get("pos")) == TYPE_ARRAY and data["pos"].size() >= 3:
 				var p: Array = data["pos"]
-				monster_director.on_network_noise(Vector3(float(p[0]), float(p[1]), float(p[2])), float(data.get("r", 10.0)), str(data.get("tag", "")))
+				var origin := Vector3(float(p[0]), float(p[1]), float(p[2]))
+				if data.get("tag") == "overheat":
+					SynthAudio.play_3d("pressure_release", origin + Vector3.UP * 1.25, 3.0)
+				monster_director.on_network_noise(origin, float(data.get("r", 10.0)), str(data.get("tag", "")))
 		"door_toggle":
 			var did := str(data.get("id", ""))
 			for d in _doors:
 				if d["id"] == did:
 					d["is_open"] = bool(data.get("open", true))
+					SynthAudio.play_3d("door_creak" if d["is_open"] else "door_close", d["world_pos"] + Vector3.UP * 1.2, -7.5)
 					d["target_angle"] = -1.52 if bool(d["is_open"]) else 0.0
 		"vent_open":
 			_open_vent_hatch(str(data.get("id", "")), bool(data.get("silent", true)), false)
@@ -1404,13 +1733,25 @@ func _on_remote_event(_from_id: String, ev: String, data: Dictionary) -> void:
 			if str(data.get("target_id", "")) == SaveState.player_id:
 				_on_local_player_caught()
 		"revive_peer":
-			if str(data.get("target_id", "")) == SaveState.player_id and player.is_downed:
+			if str(data.get("target_id", "")) == SaveState.player_id and player.is_downed and not player.is_dead:
 				player.is_downed = false
-				player.downed_timer = 90.0
+				player.downed_timer = 75.0
 				if bool(data.get("heal", false)):
 					player.wounds = 0
 				else:
 					player.wounds = max(1, player.wounds)
+				player.broadcast_network_state_now()
 				SynthAudio.play_2d("item_pickup", 0.0, 1.3)
+		"player_died":
+			if remote_listeners.has(_from_id):
+				(remote_listeners[_from_id] as RemoteListener).is_dead = true
+				(remote_listeners[_from_id] as RemoteListener).is_downed = false
+			var dead_name := str(data.get("callsign", ""))
+			if not dead_name.is_empty():
+				hud.show_toast(Loc.t("TOAST_ALLY_ELIMINATED") % dead_name)
+			if phase == Phase.PLAYING and player != null and player.is_dead and not _any_remote_teammate_living():
+				_trigger_game_over(false)
+		"game_over":
+			_trigger_game_over(false)
 		"victory":
 			_trigger_victory(false)

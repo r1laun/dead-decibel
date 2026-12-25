@@ -9,18 +9,18 @@ const VENT_W := 1.14
 const VENT_H := 1.06
 
 const BASEBOARD_H := 0.14
-const DADO_TOP_Y := 1.42
-const DADO_RAIL_H := 0.08
-const PLASTER_BOT_Y := 1.50
+const DADO_TOP_Y := 1.40
+const DADO_RAIL_H := 0.14
+const PLASTER_BOT_Y := 1.54
 const CORNICE_BOT_Y := 3.42
 
-# DESIGN.md color constants for signage & lighting
-const COL_PAPER := Color(0.867, 0.839, 0.769)      # #DDD6C4
-const COL_SODIUM := Color(0.890, 0.635, 0.231)     # #E3A23B
-const COL_SIGNAL := Color(0.800, 0.227, 0.180)     # #CC3A2E
-const COL_COLD := Color(0.498, 0.722, 0.784)       # #7FB8C8
-const COL_PHOSPHOR := Color(0.557, 0.863, 0.620)   # #8EDC9E
-const COL_INK := Color(0.039, 0.047, 0.043)        # #0A0C0B
+# DESIGN.md color constants for signage & lighting (FNAF 3 x НИИ-07 decayed olive horror palette)
+const COL_PAPER := Color(0.820, 0.835, 0.720)      # aged olive-tinted paper
+const COL_SODIUM := Color(0.840, 0.650, 0.240)     # dull sodium amber
+const COL_SIGNAL := Color(0.840, 0.195, 0.155)     # emergency crimson
+const COL_COLD := Color(0.420, 0.740, 0.660)       # sickly cold clinical teal
+const COL_PHOSPHOR := Color(0.520, 0.840, 0.440)   # toxic olive-phosphor
+const COL_INK := Color(0.028, 0.038, 0.026)        # deep olive-black ink
 
 static var _stencil_font: Font = null
 
@@ -39,18 +39,18 @@ static func _get_stencil_font() -> Font:
 	return null
 
 
-static func make_horror_environment(ambient_energy: float = 0.14) -> Environment:
+static func make_horror_environment(ambient_energy: float = 0.088) -> Environment:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.012, 0.015, 0.014)
+	env.background_color = Color(0.005, 0.009, 0.005)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.15, 0.20, 0.19)
+	env.ambient_light_color = Color(0.18, 0.26, 0.14)
 	env.ambient_light_energy = ambient_energy
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.08
+	env.tonemap_exposure = 1.18
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.022, 0.027, 0.025)
-	env.fog_density = 0.042
+	env.fog_light_color = Color(0.015, 0.025, 0.014)
+	env.fog_density = 0.048
 	return env
 
 
@@ -61,42 +61,42 @@ static func get_sector_at(pos: Vector3, lang: String = "ru") -> String:
 
 	if z >= 16.0:
 		if x < -18.0:
-			return "B-04 · Awakening Ward" if en else "Б-04 · Палата пробуждения"
+			return "B-04 / Awakening Ward" if en else "Б-04 / Палата пробуждения"
 		if x < -4.0:
-			return "B-05 · Staff Canteen" if en else "Б-05 · Столовая персонала"
+			return "B-05 / Staff Canteen" if en else "Б-05 / Столовая персонала"
 		if x < 14.0:
-			return "P-01 · South Triage" if en else "П-01 · Приёмный отсек"
-		return "S-04 · Hazmat Warehouse" if en else "С-04 · Склад химзащиты"
+			return "P-01 / South Triage" if en else "П-01 / Приёмный отсек"
+		return "S-04 / Hazmat Warehouse" if en else "С-04 / Склад химзащиты"
 
 	if z <= -16.0:
 		if x < -12.0:
-			return "K-03 · Cryo-Archive" if en else "К-03 · Криоархив"
+			return "K-03 / Cryo-Archive" if en else "К-03 / Криоархив"
 		if x <= 12.0:
-			return "A-00 · Evacuation Airlock" if en else "Ш-00 · Северный шлюз"
-		return "E-380 · Power Substation" if en else "Э-380 · Подстанция"
+			return "A-00 / Evacuation Airlock" if en else "Ш-00 / Северный шлюз"
+		return "E-380 / Power Substation" if en else "Э-380 / Подстанция"
 
 	if x <= -18.0:
 		if z >= 2.0:
-			return "X-01 · Operating Theater" if en else "Х-01 · Операционная · Изолятор"
-		return "M-02 · Autopsy Morgue" if en else "М-02 · Патологоанатомия"
+			return "X-01 / Operating Theater" if en else "Х-01 / Операционная"
+		return "M-02 / Autopsy Morgue" if en else "М-02 / Патологоанатомия"
 
 	if x >= 18.0:
 		if z < 0.0:
-			return "G-01 · Security Command" if en else "О-01 · Пост охраны"
-		return "D-02 · Decontamination" if en else "Д-02 · Санпропускник"
+			return "G-01 / Security Command" if en else "О-01 / Пост охраны"
+		return "D-02 / Decontamination" if en else "Д-02 / Санпропускник"
 
 	if x >= -10.0 and x <= 10.0 and z >= -9.0 and z <= 9.0:
 		if x < 0.0:
-			return "C-07 · Bio-Containment Lab" if en else "Ц-07 · Биолаборатория"
-		return "C-08 · Observation Archive" if en else "Ц-08 · Архив наблюдений"
+			return "C-07 / Bio-Containment Lab" if en else "Ц-07 / Биолаборатория"
+		return "C-08 / Observation Archive" if en else "Ц-08 / Архив наблюдений"
 
 	if z < -9.0:
-		return "R-N · North Ring Gallery" if en else "Г-С · Северная галерея"
+		return "R-N / North Ring Gallery" if en else "Г-С / Северная галерея"
 	if z > 9.0:
-		return "R-S · South Ring Gallery" if en else "Г-Ю · Южная галерея"
+		return "R-S / South Ring Gallery" if en else "Г-Ю / Южная галерея"
 	if x < 0.0:
-		return "R-W · West Ring Gallery" if en else "Г-З · Западная галерея"
-	return "R-E · East Ring Gallery" if en else "Г-В · Восточная галерея"
+		return "R-W / West Ring Gallery" if en else "Г-З / Западная галерея"
+	return "R-E / East Ring Gallery" if en else "Г-В / Восточная галерея"
 
 
 static func _add_static_box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material, meta: Dictionary = {}) -> StaticBody3D:
@@ -149,20 +149,32 @@ static func _add_visual_box(parent: Node3D, size: Vector3, pos: Vector3, mat: Ma
 	return mi
 
 
-static func _collect_batch_boxes(node: Node, rel_xform: Transform3D, out_boxes: Array[Dictionary]) -> void:
+static func _collect_batch_boxes(node: Node, rel_xform: Transform3D, out_boxes: Array[Dictionary], out_prims: Array[Dictionary]) -> void:
 	for ch in node.get_children():
 		if ch is Node3D:
 			var n3 := ch as Node3D
-			var ch_xform := rel_xform * n3.transform
-			if n3 is MeshInstance3D and bool(n3.get_meta("batch_box", false)):
-				out_boxes.append({
-					"mi": n3 as MeshInstance3D,
-					"size": n3.get_meta("box_size") as Vector3,
-					"mat": (n3 as MeshInstance3D).material_override,
-					"xform": ch_xform,
-				})
+			if n3.name.begins_with("FanBladePivot") or n3.name.begins_with("DoorPivot") or n3.name.begins_with("CageDoorPivot"):
 				continue
-			_collect_batch_boxes(n3, ch_xform, out_boxes)
+			var ch_xform := rel_xform * n3.transform
+			if n3 is MeshInstance3D:
+				var mi := n3 as MeshInstance3D
+				if bool(mi.get_meta("batch_box", false)):
+					out_boxes.append({
+						"mi": mi,
+						"size": mi.get_meta("box_size") as Vector3,
+						"mat": mi.material_override,
+						"xform": ch_xform,
+					})
+					continue
+				if mi.mesh is PrimitiveMesh and mi.material_override != null and not bool(mi.get_meta("no_batch", false)):
+					out_prims.append({
+						"mi": mi,
+						"mesh": mi.mesh,
+						"mat": mi.material_override,
+						"xform": ch_xform,
+					})
+					continue
+			_collect_batch_boxes(n3, ch_xform, out_boxes, out_prims)
 
 
 static func _emit_world_uv_box(st: SurfaceTool, size: Vector3, xform: Transform3D, uv_scale: Vector3) -> void:
@@ -208,10 +220,19 @@ static func _emit_world_uv_box(st: SurfaceTool, size: Vector3, xform: Transform3
 			st.add_vertex(v)
 
 
+static func _collect_fan_blades(node: Node, out_fans: Array[Node3D]) -> void:
+	if node is Node3D and node.name.begins_with("FanBladePivot"):
+		out_fans.append(node as Node3D)
+		return
+	for ch in node.get_children():
+		_collect_fan_blades(ch, out_fans)
+
+
 static func _bake_static_boxes(root: Node3D, chunk_size: float = 20.0) -> void:
 	var boxes: Array[Dictionary] = []
-	_collect_batch_boxes(root, Transform3D.IDENTITY, boxes)
-	if boxes.is_empty():
+	var prims: Array[Dictionary] = []
+	_collect_batch_boxes(root, Transform3D.IDENTITY, boxes, prims)
+	if boxes.is_empty() and prims.is_empty():
 		return
 
 	var groups: Dictionary = {} # key -> { "mat": Material, "items": Array }
@@ -241,7 +262,7 @@ static func _bake_static_boxes(root: Node3D, chunk_size: float = 20.0) -> void:
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		for b in g["items"]:
 			_emit_world_uv_box(st, b["size"] as Vector3, b["xform"] as Transform3D, uv_scale)
-		if mat is StandardMaterial3D and (mat as StandardMaterial3D).normal_enabled:
+		if (mat is StandardMaterial3D and (mat as StandardMaterial3D).normal_enabled) or (mat is ShaderMaterial and bool(mat.get_meta("needs_tangents", false))):
 			st.generate_tangents()
 		var mesh := st.commit()
 		if mesh != null and mesh.get_surface_count() > 0:
@@ -255,6 +276,43 @@ static func _bake_static_boxes(root: Node3D, chunk_size: float = 20.0) -> void:
 		var old_mi: MeshInstance3D = b["mi"]
 		if is_instance_valid(old_mi):
 			old_mi.queue_free()
+
+	# Batch static decorative PrimitiveMeshes per spatial chunk (preserves frustum/occlusion culling & 230+ FPS!)
+	var pgroups: Dictionary = {}
+	for p in prims:
+		var pmat: Material = p["mat"]
+		var pxform: Transform3D = p["xform"]
+		var pmk := str(pmat.get_instance_id())
+		var pck := "%d_%d" % [floori(pxform.origin.x / chunk_size), floori(pxform.origin.z / chunk_size)]
+		var pgkey := pmk + "|" + pck
+		if not pgroups.has(pgkey):
+			pgroups[pgkey] = {"mat": pmat, "items": []}
+		(pgroups[pgkey]["items"] as Array).append(p)
+
+	for pgkey in pgroups.keys():
+		var pg: Dictionary = pgroups[pgkey]
+		var pmat: Material = pg["mat"]
+		var pst := SurfaceTool.new()
+		pst.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var added := 0
+		for it in pg["items"]:
+			var pm: Mesh = it["mesh"]
+			if pm != null and pm.get_surface_count() > 0:
+				pst.append_from(pm, 0, it["xform"] as Transform3D)
+				added += 1
+		if added > 0:
+			var pmesh := pst.commit()
+			if pmesh != null and pmesh.get_surface_count() > 0:
+				var pmi := MeshInstance3D.new()
+				pmi.mesh = pmesh
+				pmi.material_override = pmat
+				pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				batch_holder.add_child(pmi)
+
+	for p in prims:
+		var old_pmi: MeshInstance3D = p["mi"]
+		if is_instance_valid(old_pmi):
+			old_pmi.queue_free()
 
 
 static func _add_wall_bands(
@@ -271,17 +329,18 @@ static func _add_wall_bands(
 		return
 	var mat_pos := lower_mat_pos_z if lower_mat_pos_z != null else AssetLibrary.get_world_material("wall_lower_teal")
 	var mat_neg := lower_mat_neg_z if lower_mat_neg_z != null else mat_pos
+	var m_trim := AssetLibrary.get_world_material("trim_dark")
 	var m_dado := AssetLibrary.get_world_material("dado_strip")
 	var m_upper := AssetLibrary.get_world_material("wall_upper_cream")
 	var m_cornice := AssetLibrary.get_world_material("wall_industrial")
 
-	# 1. Dark baseboard skirting (0.00..0.14m)
+	# 1. Dark oxidized iron baseboard skirting (0.00..0.14m)
 	var b0 := maxf(y_bottom, 0.0)
 	var b1 := minf(y_top, BASEBOARD_H)
 	if b1 > b0:
-		_add_visual_box(parent, Vector3(trim_len, b1 - b0, WALL_T + 0.018), Vector3(center_x, (b0 + b1) * 0.5, 0.0), m_dado)
+		_add_visual_box(parent, Vector3(trim_len, b1 - b0, WALL_T + 0.018), Vector3(center_x, (b0 + b1) * 0.5, 0.0), m_trim)
 
-	# 2. Lower institutional oil-paint / tile / bunker panel (0.14..1.42m)
+	# 2. Lower grimy ceramic lab tile / bunker panel (0.14..1.40m)
 	var l0 := maxf(y_bottom, BASEBOARD_H)
 	var l1 := minf(y_top, DADO_TOP_Y)
 	if l1 > l0:
@@ -293,11 +352,11 @@ static func _add_wall_bands(
 			_add_visual_box(parent, Vector3(seg_len, lh, WALL_T * 0.5), Vector3(center_x, ly, WALL_T * 0.25), mat_pos)
 			_add_visual_box(parent, Vector3(seg_len, lh, WALL_T * 0.5), Vector3(center_x, ly, -WALL_T * 0.25), mat_neg)
 
-	# 3. Projecting dado rail stripe (1.42..1.50m, proud by 0.02m on both sides)
+	# 3. FNAF 3 signature weathered black-and-sage miniature ceramic checkerboard dado band (1.40..1.54m)
 	var d0 := maxf(y_bottom, DADO_TOP_Y)
 	var d1 := minf(y_top, PLASTER_BOT_Y)
 	if d1 > d0:
-		_add_visual_box(parent, Vector3(trim_len, d1 - d0, WALL_T + 0.04), Vector3(center_x, (d0 + d1) * 0.5, 0.0), m_dado)
+		_add_visual_box(parent, Vector3(trim_len, d1 - d0, WALL_T + 0.032), Vector3(center_x, (d0 + d1) * 0.5, 0.0), m_dado)
 
 	# 4. Upper aged plaster cream (1.50..3.42m)
 	var u0 := maxf(y_bottom, PLASTER_BOT_Y)
@@ -392,13 +451,13 @@ static func _add_wall_with_door(
 
 	# Heavy steel doorway frame (jambs + header lintel trim + transom status detail, purely visual)
 	var m_metal := AssetLibrary.get_world_material("metal")
-	var m_dado := AssetLibrary.get_world_material("dado_strip")
+	var m_trim := AssetLibrary.get_world_material("trim_dark")
 	var half_dw := DOOR_W * 0.5
 	_add_visual_box(holder, Vector3(0.06, DOOR_H + 0.04, WALL_T + 0.045), Vector3(door_center_dist - half_dw - 0.015, (DOOR_H + 0.04) * 0.5, 0.0), m_metal)
 	_add_visual_box(holder, Vector3(0.06, DOOR_H + 0.04, WALL_T + 0.045), Vector3(door_center_dist + half_dw + 0.015, (DOOR_H + 0.04) * 0.5, 0.0), m_metal)
 	_add_visual_box(holder, Vector3(DOOR_W + 0.14, 0.09, WALL_T + 0.055), Vector3(door_center_dist, DOOR_H + 0.045, 0.0), m_metal)
-	_add_visual_box(holder, Vector3(0.46, 0.09, WALL_T + 0.06), Vector3(door_center_dist, DOOR_H + 0.15, 0.0), m_dado)
-	var m_ind := transom_mat if transom_mat != null else AssetLibrary.get_world_material("emissive_amber")
+	_add_visual_box(holder, Vector3(0.46, 0.09, WALL_T + 0.06), Vector3(door_center_dist, DOOR_H + 0.15, 0.0), m_trim)
+	var m_ind := transom_mat if transom_mat != null else AssetLibrary.get_world_material("emissive_olive")
 	_add_visual_box(holder, Vector3(0.14, 0.036, WALL_T + 0.072), Vector3(door_center_dist, DOOR_H + 0.15, 0.0), m_ind)
 
 	var door_inst := AssetLibrary.instantiate_model("door_heavy")
@@ -532,28 +591,46 @@ static func _add_wall_with_vent(
 
 static func _add_ceiling_lamp(parent: Node3D, pos: Vector3, col: Color, energy: float, rng_range: float, flicker: bool, lights_out: Array[Dictionary], with_fixture: bool = true, distance_fade: bool = true) -> void:
 	if with_fixture:
-		var m_dado := AssetLibrary.get_world_material("dado_strip")
-		_add_visual_box(parent, Vector3(0.46, 0.06, 0.46), Vector3(pos.x, WALL_H - 0.03, pos.z), m_dado)
+		var m_trim := AssetLibrary.get_world_material("trim_dark")
+		_add_visual_box(parent, Vector3(0.46, 0.06, 0.46), Vector3(pos.x, WALL_H - 0.03, pos.z), m_trim)
 		var fix := AssetLibrary.instantiate_model("prop_ceiling_lamp")
 		fix.position = Vector3(pos.x, WALL_H + 0.04, pos.z)
 		parent.add_child(fix)
+
+	# Soft volumetric dusty bulb glow halo (FNAF 3 Ref 1 hanging fluorescent atmosphere)
+	var halo_key := "light_halo"
+	if col.r > 0.72 and col.g < 0.35:
+		halo_key = "light_halo_red"
+	elif col.b > col.r * 1.15 and col.g > 0.62:
+		halo_key = "light_halo_cold"
+	var halo_mi := MeshInstance3D.new()
+	var halo_qm := QuadMesh.new()
+	halo_qm.size = Vector2(1.45, 1.45)
+	halo_mi.mesh = halo_qm
+	halo_mi.position = Vector3(pos.x, WALL_H - 0.24, pos.z)
+	halo_mi.material_override = AssetLibrary.get_world_material(halo_key)
+	halo_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	halo_mi.visibility_range_end = 15.0
+	halo_mi.set_meta("no_batch", true)
+	parent.add_child(halo_mi)
 
 	var omni := OmniLight3D.new()
 	omni.position = Vector3(pos.x, WALL_H - 0.34, pos.z)
 	omni.light_color = col
 	omni.light_energy = energy
-	omni.omni_range = minf(rng_range, 9.2) if distance_fade else rng_range
-	omni.omni_attenuation = 1.28
+	omni.omni_range = minf(rng_range, 10.6) if distance_fade else rng_range
+	omni.omni_attenuation = 1.36
 	omni.shadow_enabled = false
 	if distance_fade:
 		omni.distance_fade_enabled = true
-		omni.distance_fade_begin = 11.0
-		omni.distance_fade_length = 4.0
+		omni.distance_fade_begin = 12.5
+		omni.distance_fade_length = 3.5
 	parent.add_child(omni)
 
 	if flicker:
 		lights_out.append({
 			"light": omni,
+			"halo": halo_mi,
 			"base_energy": energy,
 			"phase": pos.x * 1.7 + pos.z * 2.3
 		})
@@ -608,7 +685,7 @@ static func _add_wall_sign(
 	var adj_plate := Vector2(maxf(plate_size.x, min_plate_w), plate_size.y)
 
 	if with_plate:
-		var m_plate := AssetLibrary.get_world_material("dado_strip")
+		var m_plate := AssetLibrary.get_world_material("trim_dark")
 		_add_visual_box(holder, Vector3(adj_plate.x, adj_plate.y, 0.016), Vector3(0.0, 0.0, 0.0), m_plate)
 
 	var lbl := Label3D.new()
@@ -655,7 +732,7 @@ static func _add_ceiling_pipe_run(parent: Node3D, p_start: Vector3, p_end: Vecto
 
 
 static func _add_floor_patch(parent: Node3D, pos: Vector3, size: Vector2, yaw: float, mat_key: String, y_offset: float = 0.009) -> void:
-	if mat_key == "blood_stain":
+	if mat_key == "blood_stain" or mat_key == "wet_puddle":
 		var q_mi := MeshInstance3D.new()
 		var qm := PlaneMesh.new()
 		qm.size = size
@@ -663,6 +740,8 @@ static func _add_floor_patch(parent: Node3D, pos: Vector3, size: Vector2, yaw: f
 		q_mi.position = Vector3(pos.x, y_offset, pos.z)
 		q_mi.rotation.y = yaw
 		q_mi.material_override = AssetLibrary.get_world_material(mat_key)
+		q_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		q_mi.visibility_range_end = 26.0
 		parent.add_child(q_mi)
 		return
 	var mi := _add_visual_box(
@@ -675,7 +754,7 @@ static func _add_floor_patch(parent: Node3D, pos: Vector3, size: Vector2, yaw: f
 
 
 static func _add_floor_drain(parent: Node3D, pos: Vector3, sz: float = 0.70) -> void:
-	var m_dark := AssetLibrary.get_world_material("dado_strip")
+	var m_dark := AssetLibrary.get_world_material("trim_dark")
 	var m_metal := AssetLibrary.get_world_material("metal")
 	var h := sz * 0.5
 	# Dark recessed basin + perimeter steel frame
@@ -696,7 +775,7 @@ static func _add_bio_cylinder(parent: Node3D, pos: Vector3, with_light: bool = f
 	parent.add_child(holder)
 
 	var m_metal := AssetLibrary.get_world_material("metal")
-	var m_dado := AssetLibrary.get_world_material("dado_strip")
+	var m_dado := AssetLibrary.get_world_material("trim_dark")
 	var m_bio := AssetLibrary.get_world_material("emissive_bio")
 	var m_glass := AssetLibrary.get_world_material("glass_bio")
 
@@ -778,17 +857,18 @@ static func _add_bio_cylinder(parent: Node3D, pos: Vector3, with_light: bool = f
 static func _add_corridor_pillar(parent: Node3D, px: float, pz: float, wall_segs_out: Array[Dictionary]) -> void:
 	var m_teal := AssetLibrary.get_world_material("wall_lower_teal")
 	var m_cream := AssetLibrary.get_world_material("wall_upper_cream")
+	var m_trim := AssetLibrary.get_world_material("trim_dark")
 	var m_dado := AssetLibrary.get_world_material("dado_strip")
 	var m_ind := AssetLibrary.get_world_material("wall_industrial")
 	var m_haz := AssetLibrary.get_world_material("hazard")
 
 	_add_collider_box(parent, Vector3(1.1, WALL_H, 1.1), Vector3(px, WALL_H * 0.5, pz))
 
-	_add_visual_box(parent, Vector3(1.16, 0.16, 1.16), Vector3(px, 0.08, pz), m_dado)
-	_add_visual_box(parent, Vector3(1.10, 1.06, 1.10), Vector3(px, 0.69, pz), m_teal)
-	_add_visual_box(parent, Vector3(1.12, 0.20, 1.12), Vector3(px, 1.32, pz), m_haz)
-	_add_visual_box(parent, Vector3(1.16, 0.08, 1.16), Vector3(px, 1.46, pz), m_dado)
-	_add_visual_box(parent, Vector3(1.10, 1.92, 1.10), Vector3(px, 2.46, pz), m_cream)
+	_add_visual_box(parent, Vector3(1.16, 0.16, 1.16), Vector3(px, 0.08, pz), m_trim)
+	_add_visual_box(parent, Vector3(1.10, 1.04, 1.10), Vector3(px, 0.68, pz), m_teal)
+	_add_visual_box(parent, Vector3(1.12, 0.20, 1.12), Vector3(px, 1.30, pz), m_haz)
+	_add_visual_box(parent, Vector3(1.15, 0.14, 1.15), Vector3(px, 1.47, pz), m_dado)
+	_add_visual_box(parent, Vector3(1.10, 1.88, 1.10), Vector3(px, 2.48, pz), m_cream)
 	_add_visual_box(parent, Vector3(1.18, 0.18, 1.18), Vector3(px, 3.51, pz), m_ind)
 
 	var pr := 0.55
@@ -799,17 +879,749 @@ static func _add_corridor_pillar(parent: Node3D, px: float, pz: float, wall_segs
 
 
 static func _add_scattered_papers(parent: Node3D, center: Vector3, rng: RandomNumberGenerator, count: int = 4) -> void:
-	var m_paper := AssetLibrary.get_world_material("wall_upper_cream")
+	var m_paper := AssetLibrary.get_world_material("lab_paper")
 	for _i in range(count):
-		var ox := rng.randf_range(-0.55, 0.55)
-		var oz := rng.randf_range(-0.55, 0.55)
-		var mi := _add_visual_box(
-			parent,
-			Vector3(0.21, 0.004, 0.29),
-			Vector3(center.x + ox, 0.006, center.z + oz),
-			m_paper
-		)
-		mi.rotation.y = rng.randf_range(0.0, TAU)
+		var ox := rng.randf_range(-0.68, 0.68)
+		var oz := rng.randf_range(-0.68, 0.68)
+		var q_mi := MeshInstance3D.new()
+		var qm := PlaneMesh.new()
+		qm.size = Vector2(0.22, 0.30)
+		q_mi.mesh = qm
+		q_mi.position = Vector3(center.x + ox, 0.008, center.z + oz)
+		q_mi.rotation.y = rng.randf_range(0.0, TAU)
+		q_mi.material_override = m_paper
+		q_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		q_mi.visibility_range_end = 20.0
+		parent.add_child(q_mi)
+
+
+# ===========================================================================
+# FNAF 3 x НИИ-07 ARCHITECTURAL HORROR PROPS (VISUAL-ONLY, ZERO COLLIDERS)
+# ===========================================================================
+static func _add_hanging_cable_web(parent: Node3D, p_start: Vector3, p_end: Vector3, sag: float = 0.28, strands: int = 2) -> void:
+	var m_wire := AssetLibrary.get_world_material("cable_wire")
+	var segs := 5
+	for s_i in range(strands):
+		var off := Vector3(0.0, -float(s_i) * 0.09, float(s_i) * 0.14 - float(strands - 1) * 0.07)
+		var sag_i := sag * (1.0 + float(s_i) * 0.35)
+		var prev_p := p_start + off
+		for k in range(1, segs + 1):
+			var t := float(k) / float(segs)
+			var cur_p := p_start.lerp(p_end, t) + off
+			cur_p.y -= sin(t * PI) * sag_i
+			var d := cur_p - prev_p
+			var ln := d.length()
+			if ln > 0.02:
+				var mi := MeshInstance3D.new()
+				var bm := BoxMesh.new()
+				bm.size = Vector3(0.012, 0.012, ln)
+				mi.mesh = bm
+				mi.material_override = m_wire
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.visibility_range_end = 22.0
+				parent.add_child(mi)
+				mi.look_at_from_position((prev_p + cur_p) * 0.5, cur_p, Vector3.UP)
+			prev_p = cur_p
+
+
+static func _add_ribbed_vent_duct(parent: Node3D, pos: Vector3, yaw: float = 0.0) -> void:
+	# Curved corrugated aluminum exhaust duct elbow descending from upper corner (FNAF 3 Ref 3)
+	var holder := Node3D.new()
+	holder.position = pos
+	holder.rotation.y = yaw
+	parent.add_child(holder)
+
+	var m_duct := AssetLibrary.get_world_material("vent_duct")
+	var m_trim := AssetLibrary.get_world_material("trim_dark")
+	var steps := 5
+	for i in range(steps):
+		var t := float(i) / float(steps - 1)
+		var ang := lerpf(0.18, PI * 0.46, t)
+		var cx := -sin(ang) * 0.55
+		var cy := -0.10 - (1.0 - cos(ang)) * 0.62
+		var mi := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.21
+		cm.bottom_radius = 0.21
+		cm.height = 0.26
+		cm.radial_segments = 12
+		mi.mesh = cm
+		mi.position = Vector3(cx, cy, 0.0)
+		mi.rotation.z = ang
+		mi.material_override = m_duct
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 22.0
+		holder.add_child(mi)
+	# Dark mounting collar flange at ceiling
+	_add_visual_box(holder, Vector3(0.52, 0.08, 0.52), Vector3(-0.08, -0.02, 0.0), m_trim)
+
+
+static func _add_wall_vent_grate(parent: Node3D, pos: Vector3, yaw: float, with_drip: bool = true) -> void:
+	# Recessed dark louvered air vent mounted high on wall with grime streaks below (FNAF 3 Ref 1)
+	var holder := Node3D.new()
+	holder.position = pos
+	holder.rotation.y = yaw
+	parent.add_child(holder)
+
+	var m_trim := AssetLibrary.get_world_material("trim_dark")
+	var m_metal := AssetLibrary.get_world_material("metal")
+	_add_visual_box(holder, Vector3(0.76, 0.44, 0.05), Vector3(0.0, 0.0, 0.02), m_trim)
+	for sl in range(-3, 4):
+		_add_visual_box(holder, Vector3(0.66, 0.022, 0.065), Vector3(0.0, float(sl) * 0.052, 0.03), m_metal)
+
+	if with_drip:
+		var drip := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.86, 1.35)
+		drip.mesh = qm
+		drip.position = Vector3(0.0, -0.82, 0.015)
+		drip.material_override = AssetLibrary.get_world_material("wall_grime_drip")
+		drip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		drip.visibility_range_end = 20.0
+		holder.add_child(drip)
+
+
+static func _add_wall_poster(parent: Node3D, pos: Vector3, yaw: float, poster_key: String, size: Vector2 = Vector2(0.68, 0.90), tilt: float = 0.0) -> void:
+	var mi := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = size
+	mi.mesh = qm
+	mi.position = pos
+	mi.rotation = Vector3(0.0, yaw, tilt)
+	mi.material_override = AssetLibrary.get_world_material(poster_key)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 22.0
+	parent.add_child(mi)
+
+
+static func _add_observation_window(parent: Node3D, pos: Vector3, yaw: float, width: float = 2.6, height: float = 1.15) -> void:
+	# FNAF 3 Ref 1-inspired heavy iron-framed observation glass panel with taped lab diagrams & grime
+	var holder := Node3D.new()
+	holder.position = pos
+	holder.rotation.y = yaw
+	parent.add_child(holder)
+
+	var m_trim := AssetLibrary.get_world_material("trim_dark")
+	var m_glass := AssetLibrary.get_world_material("glass_obs")
+	var m_paper := AssetLibrary.get_world_material("lab_paper")
+	var hw := width * 0.5
+	var hh := height * 0.5
+
+	# Deep recessed dark cavity behind glass + heavy iron perimeter frame
+	_add_visual_box(holder, Vector3(width - 0.10, height - 0.10, 0.025), Vector3(0.0, 0.0, 0.012), m_trim)
+	_add_visual_box(holder, Vector3(width + 0.14, 0.09, 0.09), Vector3(0.0, hh + 0.03, 0.04), m_trim)
+	_add_visual_box(holder, Vector3(width + 0.14, 0.11, 0.12), Vector3(0.0, -hh - 0.04, 0.05), m_trim)
+	_add_visual_box(holder, Vector3(0.09, height + 0.12, 0.09), Vector3(-hw - 0.03, 0.0, 0.04), m_trim)
+	_add_visual_box(holder, Vector3(0.09, height + 0.12, 0.09), Vector3(hw + 0.03, 0.0, 0.04), m_trim)
+	_add_visual_box(holder, Vector3(0.055, height, 0.07), Vector3(0.0, 0.0, 0.045), m_trim)
+
+	# Dirty olive-tinted observation glass pane
+	var glass := MeshInstance3D.new()
+	var gqm := QuadMesh.new()
+	gqm.size = Vector2(width - 0.06, height - 0.06)
+	glass.mesh = gqm
+	glass.position = Vector3(0.0, 0.0, 0.056)
+	glass.material_override = m_glass
+	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	glass.visibility_range_end = 22.0
+	holder.add_child(glass)
+
+	# Two taped scientific notes stuck onto the left observation pane (Ref 1 homage!)
+	for n_i in range(2):
+		var note := MeshInstance3D.new()
+		var nqm := QuadMesh.new()
+		nqm.size = Vector2(0.26, 0.34)
+		note.mesh = nqm
+		note.position = Vector3(-hw * 0.56 + float(n_i) * 0.24, 0.14 - float(n_i) * 0.16, 0.066)
+		note.rotation.z = -0.05 if n_i == 0 else 0.07
+		note.material_override = m_paper
+		note.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		note.visibility_range_end = 18.0
+		holder.add_child(note)
+
+	# Grime streak dripping below window sill
+	var drip := MeshInstance3D.new()
+	var dqm := QuadMesh.new()
+	dqm.size = Vector2(width * 0.92, 1.05)
+	drip.mesh = dqm
+	drip.position = Vector3(0.0, -hh - 0.55, 0.020)
+	drip.material_override = AssetLibrary.get_world_material("wall_grime_drip")
+	drip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	drip.visibility_range_end = 20.0
+	holder.add_child(drip)
+
+
+static func _add_dual_door_spotlights(parent: Node3D, pos: Vector3, yaw: float) -> void:
+	# Eerie sickly-green dual circular corridor spotlights mounted overhead (FNAF 3 Ref 1 left doorway!)
+	var holder := Node3D.new()
+	holder.position = pos
+	holder.rotation.y = yaw
+	parent.add_child(holder)
+
+	var m_trim := AssetLibrary.get_world_material("trim_dark")
+	var m_em := AssetLibrary.get_world_material("emissive_olive")
+	var m_halo := AssetLibrary.get_world_material("light_halo")
+	_add_visual_box(holder, Vector3(0.56, 0.08, 0.14), Vector3(0.0, 0.08, 0.0), m_trim)
+	for sx in [-0.16, 0.16]:
+		var can := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.07
+		cm.bottom_radius = 0.10
+		cm.height = 0.16
+		cm.radial_segments = 10
+		can.mesh = cm
+		can.position = Vector3(sx, -0.02, 0.06)
+		can.rotation.x = 0.55
+		can.material_override = m_trim
+		can.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(can)
+
+		var lens := MeshInstance3D.new()
+		var lm := CylinderMesh.new()
+		lm.top_radius = 0.085
+		lm.bottom_radius = 0.085
+		lm.height = 0.02
+		lm.radial_segments = 10
+		lens.mesh = lm
+		lens.position = Vector3(sx, -0.06, 0.11)
+		lens.rotation.x = 0.55
+		lens.material_override = m_em
+		lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(lens)
+
+	var halo := MeshInstance3D.new()
+	var hq := QuadMesh.new()
+	hq.size = Vector2(1.15, 1.15)
+	halo.mesh = hq
+	halo.position = Vector3(0.0, -0.06, 0.16)
+	halo.material_override = m_halo
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	halo.visibility_range_end = 15.0
+	halo.set_meta("no_batch", true)
+	holder.add_child(halo)
+
+
+# ===========================================================================
+# THEMATIC ROOM SETPIECE BUILDERS (14 UNIQUE SCIENTIFIC SECTORS)
+# ===========================================================================
+static func _add_desk_fan_and_bin(parent: Node3D, desk_top_pos: Vector3, yaw: float, bin_offset: Vector3 = Vector3(-1.15, 0.0, 0.25)) -> void:
+	# Iconic FNAF 3 industrial cage desk fan + wire wastebasket with crumpled paper!
+	var holder := Node3D.new()
+	holder.position = desk_top_pos
+	holder.rotation.y = yaw
+	parent.add_child(holder)
+
+	var m_trim := AssetLibrary.get_world_material("trim_dark")
+	var m_metal := AssetLibrary.get_world_material("metal")
+	var m_paper := AssetLibrary.get_world_material("lab_paper")
+
+	# Fan base, neck, motor drum, cage & blades
+	_add_visual_box(holder, Vector3(0.20, 0.035, 0.24), Vector3(0.0, 0.018, 0.0), m_trim)
+	_add_visual_box(holder, Vector3(0.045, 0.16, 0.045), Vector3(0.0, 0.10, -0.02), m_trim)
+	var motor := MeshInstance3D.new()
+	var mcm := CylinderMesh.new()
+	mcm.top_radius = 0.06
+	mcm.bottom_radius = 0.06
+	mcm.height = 0.14
+	mcm.radial_segments = 10
+	motor.mesh = mcm
+	motor.position = Vector3(0.0, 0.23, -0.02)
+	motor.rotation.x = PI * 0.5
+	motor.material_override = m_trim
+	motor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(motor)
+
+	# Open industrial wire-cage hoop (TorusMesh) + central hub & dark fan blades!
+	var ring := MeshInstance3D.new()
+	var rtm := TorusMesh.new()
+	rtm.inner_radius = 0.162
+	rtm.outer_radius = 0.184
+	rtm.rings = 16
+	rtm.ring_segments = 8
+	ring.mesh = rtm
+	ring.position = Vector3(0.0, 0.25, 0.07)
+	ring.rotation.x = PI * 0.5
+	ring.material_override = m_metal
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(ring)
+	_add_visual_box(holder, Vector3(0.32, 0.018, 0.012), Vector3(0.0, 0.25, 0.075), m_metal)
+	_add_visual_box(holder, Vector3(0.018, 0.32, 0.012), Vector3(0.0, 0.25, 0.075), m_metal)
+	# Live spinning FNAF 3 desk fan blades pivot (animated in GameSession._process!)
+	var blade_piv := Node3D.new()
+	blade_piv.name = "FanBladePivot"
+	blade_piv.position = Vector3(0.0, 0.25, 0.055)
+	holder.add_child(blade_piv)
+	for b_ang in [0.65, -0.65]:
+		var bmi := MeshInstance3D.new()
+		var bbm := BoxMesh.new()
+		bbm.size = Vector3(0.24, 0.055, 0.012)
+		bmi.mesh = bbm
+		bmi.rotation.z = b_ang
+		bmi.material_override = m_trim
+		bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		bmi.set_meta("no_batch", true)
+		blade_piv.add_child(bmi)
+
+	# Ceramic coffee mug & dossier stack tucked neatly beside fan (fits cleanly on 1.9m desk alongside CRT bank!)
+	var mug := MeshInstance3D.new()
+	var mgm := CylinderMesh.new()
+	mgm.top_radius = 0.042
+	mgm.bottom_radius = 0.038
+	mgm.height = 0.10
+	mgm.radial_segments = 10
+	mug.mesh = mgm
+	mug.position = Vector3(0.22, 0.05, 0.12)
+	mug.material_override = AssetLibrary.get_world_material("ceramic_white")
+	mug.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(mug)
+	_add_visual_box(holder, Vector3(0.24, 0.04, 0.19), Vector3(-0.26, 0.02, 0.14), m_paper)
+	var doc2 := _add_visual_box(holder, Vector3(0.22, 0.025, 0.17), Vector3(-0.25, 0.052, 0.12), m_paper)
+	doc2.rotation.y = 0.14
+
+	# Wire wastebasket on the floor beside the desk
+	if bin_offset != Vector3.ZERO:
+		var bin_pos := Vector3(desk_top_pos.x, 0.0, desk_top_pos.z) + bin_offset.rotated(Vector3.UP, yaw)
+		var bin := MeshInstance3D.new()
+		var bcm := CylinderMesh.new()
+		bcm.top_radius = 0.19
+		bcm.bottom_radius = 0.14
+		bcm.height = 0.42
+		bcm.radial_segments = 10
+		bin.mesh = bcm
+		bin.position = bin_pos + Vector3(0.0, 0.21, 0.0)
+		bin.material_override = m_metal
+		bin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(bin)
+		for p_i in range(3):
+			var ball := _add_visual_box(parent, Vector3(0.08, 0.07, 0.08), bin_pos + Vector3(float(p_i - 1) * 0.07, 0.40, 0.03 * float(p_i)), m_paper)
+			ball.rotation = Vector3(0.4 * float(p_i), 0.7 * float(p_i), 0.3)
+
+
+static func _add_crt_monitor_bank(parent: Node3D, base_pos: Vector3, yaw: float, count: int = 2, screen_key: String = "crt_screen_green") -> void:
+	var holder := Node3D.new()
+	holder.position = base_pos
+	holder.rotation.y = yaw
+	parent.add_child(holder)
+
+	var m_trim := AssetLibrary.get_world_material("trim_dark")
+	var m_metal := AssetLibrary.get_world_material("metal")
+	var m_scr := AssetLibrary.get_world_material(screen_key)
+	var spacing := 0.50
+	var start_x := -0.5 * float(count - 1) * spacing
+
+	for i in range(count):
+		var mx := start_x + float(i) * spacing
+		var tilt := -0.10 if i == 0 else (0.10 if i == count - 1 else 0.0)
+		var mon := Node3D.new()
+		mon.position = Vector3(mx, 0.0, 0.0)
+		mon.rotation.y = tilt
+		holder.add_child(mon)
+		# Bulky CRT housing + back cathode tube + bezel + glowing screen
+		_add_visual_box(mon, Vector3(0.42, 0.36, 0.34), Vector3(0.0, 0.21, -0.02), m_trim)
+		_add_visual_box(mon, Vector3(0.28, 0.24, 0.14), Vector3(0.0, 0.20, -0.22), m_metal)
+		_add_visual_box(mon, Vector3(0.30, 0.04, 0.24), Vector3(0.0, 0.02, 0.0), m_metal)
+		var scr := MeshInstance3D.new()
+		var sqm := QuadMesh.new()
+		sqm.size = Vector2(0.34, 0.26)
+		scr.mesh = sqm
+		scr.position = Vector3(0.0, 0.22, 0.155)
+		scr.material_override = m_scr
+		scr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		scr.visibility_range_end = 22.0
+		mon.add_child(scr)
+	# Shared keyboard tray in front
+	_add_visual_box(holder, Vector3(0.48, 0.032, 0.18), Vector3(0.0, 0.016, 0.26), m_metal)
+
+
+static func _add_lab_glassware_cluster(parent: Node3D, bench_top_pos: Vector3, yaw: float) -> void:
+	# Glowing green flasks, amber reagent bottles, test-tube rack, microscope & stainless tray
+	var holder := Node3D.new()
+	holder.position = bench_top_pos
+	holder.rotation.y = yaw
+	parent.add_child(holder)
+
+	var m_green := AssetLibrary.get_world_material("glass_flask")
+	var m_amber := AssetLibrary.get_world_material("glass_flask_amber")
+	var m_metal := AssetLibrary.get_world_material("metal")
+	var m_trim := AssetLibrary.get_world_material("trim_dark")
+	var m_cer := AssetLibrary.get_world_material("ceramic_white")
+
+	# Stainless instrument tray
+	_add_visual_box(holder, Vector3(0.42, 0.022, 0.30), Vector3(-0.46, 0.011, 0.04), m_cer)
+	# Test-tube rack with 5 glowing green vials
+	_add_visual_box(holder, Vector3(0.34, 0.02, 0.10), Vector3(0.04, 0.01, -0.08), m_metal)
+	_add_visual_box(holder, Vector3(0.34, 0.015, 0.10), Vector3(0.04, 0.12, -0.08), m_metal)
+	for t_i in range(5):
+		var tube := MeshInstance3D.new()
+		var tcm := CylinderMesh.new()
+		tcm.top_radius = 0.014
+		tcm.bottom_radius = 0.014
+		tcm.height = 0.18
+		tcm.radial_segments = 6
+		tube.mesh = tcm
+		tube.position = Vector3(-0.08 + float(t_i) * 0.06, 0.10, -0.08)
+		tube.material_override = m_green if (t_i % 2 == 0) else m_amber
+		tube.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(tube)
+
+	# Conical Erlenmeyer flasks + amber reagent bottles
+	var flask_specs := [
+		[Vector3(-0.36, 0.11, 0.02), 0.02, 0.07, 0.22, m_green],
+		[Vector3(-0.54, 0.09, 0.08), 0.018, 0.055, 0.18, m_amber],
+		[Vector3(0.42, 0.12, 0.05), 0.032, 0.042, 0.24, m_amber],
+		[Vector3(0.54, 0.09, -0.04), 0.02, 0.065, 0.18, m_green],
+	]
+	for fs in flask_specs:
+		var fl := MeshInstance3D.new()
+		var fcm := CylinderMesh.new()
+		fcm.top_radius = fs[1]
+		fcm.bottom_radius = fs[2]
+		fcm.height = fs[3]
+		fcm.radial_segments = 8
+		fl.mesh = fcm
+		fl.position = fs[0]
+		fl.material_override = fs[4]
+		fl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(fl)
+
+	# Vintage Soviet laboratory microscope silhouette
+	_add_visual_box(holder, Vector3(0.14, 0.03, 0.18), Vector3(0.24, 0.015, 0.08), m_trim)
+	_add_visual_box(holder, Vector3(0.035, 0.22, 0.04), Vector3(0.24, 0.13, 0.02), m_trim)
+	var scope := MeshInstance3D.new()
+	var scm := CylinderMesh.new()
+	scm.top_radius = 0.022
+	scm.bottom_radius = 0.028
+	scm.height = 0.20
+	scm.radial_segments = 8
+	scope.mesh = scm
+	scope.position = Vector3(0.24, 0.24, 0.09)
+	scope.rotation.x = 0.42
+	scope.material_override = m_metal
+	scope.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(scope)
+
+
+static func _add_spare_parts_crate(parent: Node3D, pos: Vector3, yaw: float) -> void:
+	# FNAF 3 Ref 1 corner box homage (scientific lab equipment crate overflowing with canisters, rods & bottles)
+	var holder := Node3D.new()
+	holder.position = pos
+	holder.rotation.y = yaw
+	parent.add_child(holder)
+
+	var m_crate := AssetLibrary.get_world_material("crate_wood")
+	var m_metal := AssetLibrary.get_world_material("metal")
+	var m_green := AssetLibrary.get_world_material("glass_flask")
+	var m_haz := AssetLibrary.get_world_material("hazard")
+	var m_paper := AssetLibrary.get_world_material("lab_paper")
+
+	# Open top crate box walls
+	_add_visual_box(holder, Vector3(0.86, 0.06, 0.66), Vector3(0.0, 0.03, 0.0), m_crate)
+	_add_visual_box(holder, Vector3(0.86, 0.56, 0.05), Vector3(0.0, 0.30, 0.31), m_crate)
+	_add_visual_box(holder, Vector3(0.86, 0.56, 0.05), Vector3(0.0, 0.30, -0.31), m_crate)
+	_add_visual_box(holder, Vector3(0.05, 0.56, 0.60), Vector3(-0.41, 0.30, 0.0), m_crate)
+	_add_visual_box(holder, Vector3(0.05, 0.56, 0.60), Vector3(0.41, 0.30, 0.0), m_crate)
+	_add_visual_box(holder, Vector3(0.88, 0.08, 0.68), Vector3(0.0, 0.56, 0.0), m_haz)
+
+	# Junk sticking out at angles (metal conduit rod, cracked bio-tube, canisters, clipboard)
+	var rod := _add_visual_box(holder, Vector3(0.05, 0.78, 0.05), Vector3(0.24, 0.58, 0.04), m_metal)
+	rod.rotation = Vector3(0.22, 0.1, -0.36)
+	var tube := MeshInstance3D.new()
+	var tcm := CylinderMesh.new()
+	tcm.top_radius = 0.08
+	tcm.bottom_radius = 0.08
+	tcm.height = 0.54
+	tcm.radial_segments = 10
+	tube.mesh = tcm
+	tube.position = Vector3(-0.18, 0.52, -0.06)
+	tube.rotation = Vector3(-0.18, 0.0, 0.28)
+	tube.material_override = m_green
+	tube.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(tube)
+	var can := _add_visual_box(holder, Vector3(0.24, 0.30, 0.20), Vector3(0.04, 0.44, 0.08), m_metal)
+	can.rotation = Vector3(0.15, 0.45, -0.18)
+	var note := _add_visual_box(holder, Vector3(0.26, 0.34, 0.02), Vector3(-0.28, 0.42, 0.34), m_paper)
+	note.rotation = Vector3(-0.12, 0.0, 0.14)
+
+
+static func _add_server_rack_bank(parent: Node3D, pos: Vector3, yaw: float, count: int = 2) -> void:
+	# Cryo-Archive / Mainframe Server Cabinets with glowing LED fronts
+	var holder := Node3D.new()
+	holder.position = pos
+	holder.rotation.y = yaw
+	parent.add_child(holder)
+
+	var m_trim := AssetLibrary.get_world_material("trim_dark")
+	var m_srv := AssetLibrary.get_world_material("crt_screen_server")
+	var m_metal := AssetLibrary.get_world_material("metal")
+	var spacing := 0.86
+	var start_x := -0.5 * float(count - 1) * spacing
+
+	for i in range(count):
+		var sx := start_x + float(i) * spacing
+		_add_visual_box(holder, Vector3(0.80, 2.25, 0.72), Vector3(sx, 1.125, 0.0), m_trim)
+		_add_visual_box(holder, Vector3(0.82, 0.08, 0.74), Vector3(sx, 2.28, 0.0), m_metal)
+		var face := MeshInstance3D.new()
+		var fqm := QuadMesh.new()
+		fqm.size = Vector2(0.70, 2.04)
+		face.mesh = fqm
+		face.position = Vector3(sx, 1.12, 0.368)
+		face.material_override = m_srv
+		face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		face.visibility_range_end = 24.0
+		holder.add_child(face)
+	_add_collider_box(holder, Vector3(spacing * float(count), 2.25, 0.76), Vector3(0.0, 1.125, 0.0))
+
+
+static func _add_morgue_cold_wall(parent: Node3D, pos: Vector3, yaw: float, cols: int = 3, rows: int = 3) -> void:
+	# Authentic Soviet stainless-steel refrigerated morgue body-drawer wall (one tray pulled halfway out!)
+	var holder := Node3D.new()
+	holder.position = pos
+	holder.rotation.y = yaw
+	parent.add_child(holder)
+
+	var m_metal := AssetLibrary.get_world_material("metal")
+	var m_trim := AssetLibrary.get_world_material("trim_dark")
+	var m_cer := AssetLibrary.get_world_material("ceramic_white")
+	var cw := 0.92
+	var ch := 0.74
+	var total_w := cw * float(cols) + 0.16
+	var total_h := ch * float(rows) + 0.22
+
+	_add_visual_box(holder, Vector3(total_w, total_h, 0.82), Vector3(0.0, total_h * 0.5, 0.0), m_trim)
+	_add_collider_box(holder, Vector3(total_w, total_h, 0.84), Vector3(0.0, total_h * 0.5, 0.0))
+
+	for r in range(rows):
+		for c in range(cols):
+			var dx := (float(c) - 0.5 * float(cols - 1)) * cw
+			var dy := 0.14 + (float(r) + 0.5) * ch
+			var is_ajar := (c == 1 and r == 1)
+			var pull_z := 0.52 if is_ajar else 0.0
+			_add_visual_box(holder, Vector3(cw - 0.08, ch - 0.08, 0.05), Vector3(dx, dy, 0.42 + pull_z), m_metal)
+			# Heavy steel handle + ID tag plate
+			_add_visual_box(holder, Vector3(0.24, 0.04, 0.06), Vector3(dx, dy - 0.08, 0.46 + pull_z), m_trim)
+			_add_visual_box(holder, Vector3(0.18, 0.08, 0.02), Vector3(dx, dy + 0.14, 0.455 + pull_z), m_cer)
+			if is_ajar:
+				# Stainless steel body tray sliding out into the dark morgue
+				_add_visual_box(holder, Vector3(cw - 0.18, 0.04, 0.60), Vector3(dx, dy - 0.22, 0.64), m_metal)
+
+
+static func _add_transformer_coil_unit(parent: Node3D, pos: Vector3, yaw: float) -> void:
+	# High-voltage 380V Substation transformer with copper coil stacks & ceramic insulators
+	var holder := Node3D.new()
+	holder.position = pos
+	holder.rotation.y = yaw
+	parent.add_child(holder)
+
+	var m_trim := AssetLibrary.get_world_material("trim_dark")
+	var m_metal := AssetLibrary.get_world_material("metal")
+	var m_copper := AssetLibrary.get_world_material("copper_coil")
+	var m_haz := AssetLibrary.get_world_material("hazard")
+	var m_cer := AssetLibrary.get_world_material("ceramic_white")
+
+	_add_visual_box(holder, Vector3(1.55, 0.22, 1.05), Vector3(0.0, 0.11, 0.0), m_haz)
+	_add_visual_box(holder, Vector3(1.42, 1.25, 0.92), Vector3(0.0, 0.84, 0.0), m_trim)
+	_add_collider_box(holder, Vector3(1.55, 1.85, 1.08), Vector3(0.0, 0.92, 0.0))
+	# 3 high-voltage copper coil stacks + ceramic bushings on top
+	for c_i in range(-1, 2):
+		var cx := float(c_i) * 0.42
+		var coil := MeshInstance3D.new()
+		var ccm := CylinderMesh.new()
+		ccm.top_radius = 0.15
+		ccm.bottom_radius = 0.16
+		ccm.height = 0.56
+		ccm.radial_segments = 10
+		coil.mesh = ccm
+		coil.position = Vector3(cx, 1.72, 0.0)
+		coil.material_override = m_copper
+		coil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(coil)
+
+		var ins := MeshInstance3D.new()
+		var icm := CylinderMesh.new()
+		icm.top_radius = 0.05
+		icm.bottom_radius = 0.09
+		icm.height = 0.28
+		icm.radial_segments = 8
+		ins.mesh = icm
+		ins.position = Vector3(cx, 2.12, 0.0)
+		ins.material_override = m_cer
+		ins.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(ins)
+	# Cooling radiator fins on front
+	for f_i in range(-4, 5):
+		_add_visual_box(holder, Vector3(0.04, 0.96, 0.10), Vector3(float(f_i) * 0.14, 0.84, 0.48), m_metal)
+
+
+static func _add_canteen_table_clutter(parent: Node3D, table_pos: Vector3, yaw: float) -> void:
+	# Cafeteria trays, porcelain mugs, kettle, bottles & stools around Staff Canteen tables
+	var holder := Node3D.new()
+	holder.position = table_pos
+	holder.rotation.y = yaw
+	parent.add_child(holder)
+
+	var m_metal := AssetLibrary.get_world_material("metal")
+	var m_cer := AssetLibrary.get_world_material("ceramic_white")
+	var m_wood := AssetLibrary.get_world_material("wood")
+	var m_amber := AssetLibrary.get_world_material("glass_flask_amber")
+
+	# Two metal cafeteria trays + mugs + bottle on tabletop (y = 1.03m)
+	_add_visual_box(holder, Vector3(0.46, 0.018, 0.32), Vector3(-0.44, 1.03, 0.10), m_metal)
+	_add_visual_box(holder, Vector3(0.46, 0.018, 0.32), Vector3(0.38, 1.03, -0.14), m_metal)
+	for mp in [Vector3(-0.28, 1.08, 0.14), Vector3(0.52, 1.08, -0.06)]:
+		var mug := MeshInstance3D.new()
+		var mcm := CylinderMesh.new()
+		mcm.top_radius = 0.045
+		mcm.bottom_radius = 0.04
+		mcm.height = 0.10
+		mcm.radial_segments = 8
+		mug.mesh = mcm
+		mug.position = mp
+		mug.material_override = m_cer
+		mug.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(mug)
+	var btl := MeshInstance3D.new()
+	var bcm := CylinderMesh.new()
+	bcm.top_radius = 0.018
+	bcm.bottom_radius = 0.04
+	bcm.height = 0.24
+	bcm.radial_segments = 8
+	btl.mesh = bcm
+	btl.position = Vector3(0.05, 1.14, 0.02)
+	btl.material_override = m_amber
+	btl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(btl)
+
+	# 2 upright institutional stools neatly aligned on both sides of the canteen table
+	_add_visual_box(holder, Vector3(0.38, 0.05, 0.38), Vector3(-0.46, 0.50, 0.68), m_wood)
+	_add_visual_box(holder, Vector3(0.05, 0.50, 0.05), Vector3(-0.46, 0.25, 0.68), m_metal)
+	_add_visual_box(holder, Vector3(0.38, 0.05, 0.38), Vector3(0.46, 0.50, -0.68), m_wood)
+	_add_visual_box(holder, Vector3(0.05, 0.50, 0.05), Vector3(0.46, 0.25, -0.68), m_metal)
+
+
+static func _add_surgical_lamp_rig(parent: Node3D, pos: Vector3) -> void:
+	# Overhead articulated surgical shadowless lamp dome centered directly above operating / autopsy gurney
+	var holder := Node3D.new()
+	holder.position = Vector3(pos.x, WALL_H, pos.z)
+	parent.add_child(holder)
+
+	var m_metal := AssetLibrary.get_world_material("metal")
+	var m_trim := AssetLibrary.get_world_material("trim_dark")
+	var m_em := AssetLibrary.get_world_material("emissive_cyan")
+
+	_add_visual_box(holder, Vector3(0.28, 0.10, 0.28), Vector3(0.0, -0.05, 0.0), m_trim)
+	_add_visual_box(holder, Vector3(0.06, 0.92, 0.06), Vector3(0.0, -0.48, 0.0), m_metal)
+
+	var dome := MeshInstance3D.new()
+	var dcm := CylinderMesh.new()
+	dcm.top_radius = 0.24
+	dcm.bottom_radius = 0.44
+	dcm.height = 0.18
+	dcm.radial_segments = 14
+	dome.mesh = dcm
+	dome.position = Vector3(0.0, -1.02, 0.0)
+	dome.material_override = m_metal
+	dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(dome)
+
+	var lens := MeshInstance3D.new()
+	var lcm := CylinderMesh.new()
+	lcm.top_radius = 0.34
+	lcm.bottom_radius = 0.34
+	lcm.height = 0.02
+	lcm.radial_segments = 12
+	lens.mesh = lcm
+	lens.position = Vector3(0.0, -1.12, 0.0)
+	lens.material_override = m_em
+	lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(lens)
+
+
+static func _add_decon_shower_stall(parent: Node3D, pos: Vector3, yaw: float) -> void:
+	# Industrial decontamination shower column, overhead nozzle, valve wheel & wooden duckboard
+	var holder := Node3D.new()
+	holder.position = pos
+	holder.rotation.y = yaw
+	parent.add_child(holder)
+
+	var m_copper := AssetLibrary.get_world_material("copper_coil")
+	var m_metal := AssetLibrary.get_world_material("metal")
+	var m_wood := AssetLibrary.get_world_material("wood")
+	var m_red := AssetLibrary.get_world_material("emissive_red")
+
+	# Vertical riser pipe + overhead arm + wide shower cone head
+	var pipe := MeshInstance3D.new()
+	var pcm := CylinderMesh.new()
+	pcm.top_radius = 0.032
+	pcm.bottom_radius = 0.032
+	pcm.height = 2.65
+	pcm.radial_segments = 8
+	pipe.mesh = pcm
+	pipe.position = Vector3(0.0, 1.32, -0.35)
+	pipe.material_override = m_copper
+	pipe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(pipe)
+	_add_visual_box(holder, Vector3(0.05, 0.05, 0.45), Vector3(0.0, 2.58, -0.15), m_copper)
+	var head := MeshInstance3D.new()
+	var hcm := CylinderMesh.new()
+	hcm.top_radius = 0.04
+	hcm.bottom_radius = 0.16
+	hcm.height = 0.14
+	hcm.radial_segments = 10
+	head.mesh = hcm
+	head.position = Vector3(0.0, 2.48, 0.05)
+	head.material_override = m_metal
+	head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(head)
+	# Shutoff valve + slatted floor duckboard
+	_add_visual_box(holder, Vector3(0.18, 0.18, 0.04), Vector3(0.0, 1.25, -0.28), m_red)
+	for s_i in range(-2, 3):
+		_add_visual_box(holder, Vector3(0.82, 0.025, 0.10), Vector3(0.0, 0.015, float(s_i) * 0.16), m_wood)
+
+
+static func _add_wall_chalkboard(parent: Node3D, pos: Vector3, yaw: float, size: Vector2 = Vector2(2.1, 1.15)) -> void:
+	var holder := Node3D.new()
+	holder.position = pos
+	holder.rotation.y = yaw
+	parent.add_child(holder)
+
+	var m_wood := AssetLibrary.get_world_material("wood")
+	var m_cb := AssetLibrary.get_world_material("chalkboard")
+	_add_visual_box(holder, Vector3(size.x + 0.12, size.y + 0.12, 0.04), Vector3(0.0, 0.0, 0.02), m_wood)
+	_add_visual_box(holder, Vector3(size.x + 0.14, 0.05, 0.10), Vector3(0.0, -size.y * 0.5 - 0.05, 0.05), m_wood)
+	var board := MeshInstance3D.new()
+	var bqm := QuadMesh.new()
+	bqm.size = size
+	board.mesh = bqm
+	board.position = Vector3(0.0, 0.0, 0.046)
+	board.material_override = m_cb
+	board.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	board.visibility_range_end = 24.0
+	holder.add_child(board)
+
+
+static func _add_supply_crate_stack(parent: Node3D, pos: Vector3, yaw: float, add_collider: bool = true) -> void:
+	# Stacked weathered Soviet military/hazmat supply crates with steel bands & folded tarp
+	var holder := Node3D.new()
+	holder.position = pos
+	holder.rotation.y = yaw
+	parent.add_child(holder)
+
+	var m_crate := AssetLibrary.get_world_material("crate_wood")
+	var m_trim := AssetLibrary.get_world_material("trim_dark")
+	var m_fabric := AssetLibrary.get_world_material("fabric_olive")
+
+	_add_visual_box(holder, Vector3(0.95, 0.68, 0.72), Vector3(-0.18, 0.34, 0.0), m_crate)
+	_add_visual_box(holder, Vector3(0.97, 0.06, 0.74), Vector3(-0.18, 0.06, 0.0), m_trim)
+	_add_visual_box(holder, Vector3(0.97, 0.06, 0.74), Vector3(-0.18, 0.62, 0.0), m_trim)
+
+	var c2 := _add_visual_box(holder, Vector3(0.68, 0.54, 0.58), Vector3(0.56, 0.27, 0.08), m_crate)
+	c2.rotation.y = 0.22
+	var top_c := _add_visual_box(holder, Vector3(0.64, 0.48, 0.54), Vector3(-0.10, 0.92, -0.02), m_crate)
+	top_c.rotation.y = -0.16
+	_add_visual_box(holder, Vector3(0.54, 0.07, 0.44), Vector3(0.56, 0.57, 0.08), m_fabric)
+
+	if add_collider:
+		_add_collider_box(holder, Vector3(1.56, 1.18, 0.82), Vector3(0.14, 0.59, 0.04))
 
 
 # ===========================================================================
@@ -821,8 +1633,8 @@ static func build_menu_diorama(parent: Node3D) -> Dictionary:
 	parent.add_child(root)
 
 	var we := WorldEnvironment.new()
-	we.environment = make_horror_environment(0.11)
-	we.environment.fog_density = 0.056
+	we.environment = make_horror_environment(0.068)
+	we.environment.fog_density = 0.054
 	root.add_child(we)
 
 	var m_floor := AssetLibrary.get_world_material("floor")
@@ -834,27 +1646,52 @@ static func build_menu_diorama(parent: Node3D) -> Dictionary:
 	_add_static_box(root, Vector3(5.6, 0.3, 17.6), Vector3(0, -0.15, -2.0), m_floor)
 	_add_static_box(root, Vector3(5.6, 0.3, 17.6), Vector3(0, WALL_H + 0.15, -2.0), m_ceil)
 
-	# Two-tone НИИ-07 Corridor Walls (no flat grey slabs!)
+	# FNAF 3 x НИИ-07 Grimy Tiled Corridor Walls with Checkerboard Dado Strip
 	var dummy_segs: Array[Dictionary] = []
 	_add_solid_wall(root, Vector2(-2.7, 6.2), Vector2(-2.7, -10.2), m_teal, dummy_segs)
 	_add_solid_wall(root, Vector2(2.7, -10.2), Vector2(2.7, 6.2), m_teal, dummy_segs)
 	_add_solid_wall(root, Vector2(-2.7, -10.2), Vector2(2.7, -10.2), m_ind, dummy_segs)
 
-	# Overhead concrete ribs & exposed utility pipe runs
+	# Overhead concrete ribs, exposed utility pipe runs, ribbed curved vent duct & glinting crisscrossing cables
 	for rz in [-8.6, -6.0, -3.4, -0.8, 1.8]:
 		_add_ceiling_rib(root, Vector3(0.0, 0.0, rz), Vector3(5.2, 0.24, 0.32))
 	_add_ceiling_pipe_run(root, Vector3(-1.85, 3.36, 4.5), Vector3(-1.85, 3.36, -10.0), 0.055)
 	_add_ceiling_pipe_run(root, Vector3(-1.62, 3.40, 4.5), Vector3(-1.62, 3.40, -10.0), 0.042)
 	_add_ceiling_pipe_run(root, Vector3(1.85, 3.38, 4.5), Vector3(1.85, 3.38, -10.0), 0.050)
+	# Iconic FNAF 3 Ref 3 ribbed exhaust duct elbow framing upper-right corridor ceiling
+	_add_ribbed_vent_duct(root, Vector3(2.42, 3.34, -0.55), 0.0)
+	_add_ribbed_vent_duct(root, Vector3(2.42, 3.34, -5.60), 0.0)
+	# Crisscrossing overhead metallic cables catching corridor specular glints (Ref 2)
+	_add_hanging_cable_web(root, Vector3(-2.45, 3.22, 0.90), Vector3(2.45, 3.12, -1.65), 0.30, 3)
+	_add_hanging_cable_web(root, Vector3(2.45, 3.24, 0.55), Vector3(-2.45, 3.06, -2.85), 0.36, 2)
+	_add_hanging_cable_web(root, Vector3(-2.45, 3.18, -3.60), Vector3(2.45, 3.14, -6.40), 0.32, 2)
 
-	# Floor hazard apron, blood drag trail & scattered archive sheets
+	# Wet reflective puddles along checkerboard corridor floor (Ref 3), hazard apron, blood drag & protocol papers
 	_add_floor_patch(root, Vector3(0.0, 0.0, -8.85), Vector2(3.4, 1.15), 0.0, "hazard", 0.009)
+	_add_floor_patch(root, Vector3(0.45, 0.0, -0.35), Vector2(2.35, 1.85), 0.28, "wet_puddle", 0.007)
+	_add_floor_patch(root, Vector3(-0.35, 0.0, -2.55), Vector2(2.60, 2.15), -0.42, "wet_puddle", 0.007)
+	_add_floor_patch(root, Vector3(0.70, 0.0, -4.60), Vector2(2.20, 1.75), 0.65, "wet_puddle", 0.007)
+	_add_floor_patch(root, Vector3(0.15, 0.0, -7.05), Vector2(2.40, 1.90), -0.18, "wet_puddle", 0.007)
 	_add_floor_patch(root, Vector3(0.85, 0.0, -2.1), Vector2(0.55, 1.45), 0.14, "blood_stain", 0.010)
 	_add_floor_patch(root, Vector3(0.62, 0.0, -3.9), Vector2(0.42, 1.85), -0.10, "blood_stain", 0.010)
 	_add_floor_patch(root, Vector3(0.25, 0.0, -5.8), Vector2(0.36, 1.30), 0.08, "blood_stain", 0.010)
 
+	var menu_rng := RandomNumberGenerator.new()
+	menu_rng.seed = 30703
+	_add_scattered_papers(root, Vector3(0.20, 0.0, -1.10), menu_rng, 4)
+	_add_scattered_papers(root, Vector3(-0.45, 0.0, -3.50), menu_rng, 3)
+
+	# Aged НИИ-07 scientific posters & wall vent grates with grime streaks
+	_add_wall_poster(root, Vector3(2.49, 2.24, -0.65), -PI * 0.5, "poster_biohazard", Vector2(0.76, 1.02), 0.03)
+	_add_wall_poster(root, Vector3(2.49, 2.16, -3.95), -PI * 0.5, "poster_acoustic", Vector2(0.74, 0.98), -0.04)
+	_add_wall_poster(root, Vector3(-2.49, 2.22, -2.15), PI * 0.5, "poster_vent_map", Vector2(0.74, 0.98), -0.03)
+	_add_wall_poster(root, Vector3(-2.49, 2.18, -4.65), PI * 0.5, "poster_protocol", Vector2(0.70, 0.94), 0.04)
+	_add_wall_vent_grate(root, Vector3(2.49, 2.94, -2.25), -PI * 0.5, true)
+	_add_wall_vent_grate(root, Vector3(-2.49, 2.92, -3.60), PI * 0.5, true)
+	_add_dual_door_spotlights(root, Vector3(-1.35, 3.12, -8.85), 0.0)
+
 	# Stencilled Cyrillic signage on right wall & airlock bulkhead
-	_add_wall_sign(root, Vector3(2.51, 2.02, -2.25), -PI * 0.5, "НИИ-07 · КАРАНТИН", COL_PAPER, 40, Vector2(1.70, 0.30))
+	_add_wall_sign(root, Vector3(2.51, 2.02, -2.25), -PI * 0.5, "КАРАНТИН", COL_PAPER, 40, Vector2(1.70, 0.30))
 	_add_wall_sign(root, Vector3(2.51, 1.66, -2.25), -PI * 0.5, "СЕКТОР И-07 · БИОИЗОЛЯТОР", COL_SODIUM, 24, Vector2(1.70, 0.20))
 	_add_wall_sign(root, Vector3(0.0, 2.98, -10.01), 0.0, "СЕВЕРНЫЙ ШЛЮЗ · ВЫХОД", COL_SIGNAL, 36, Vector2(2.15, 0.28))
 
@@ -874,10 +1711,12 @@ static func build_menu_diorama(parent: Node3D) -> Dictionary:
 	_place_prop(root, "prop_barrel", Vector3(2.08, 0.0, -8.3), 0.45)
 	_place_prop(root, "prop_wheelchair", Vector3(-1.32, 0.0, -7.2), 0.62)
 
-	# Listener-07 framed cleanly in the unobstructed right-third of the viewport
+	# Listener-07 framed in the unobstructed right-third of the viewport (clear of Difficulty card!)
 	var stalker := AssetLibrary.instantiate_model("monster_stalker")
-	stalker.position = Vector3(1.48, 0.0, -2.55)
-	stalker.rotation.y = PI + 0.34
+	stalker.position = Vector3(0.57, 0.0, 0.44)
+	stalker.scale = Vector3.ONE * MonsterDirector.MODEL_SCALE
+	stalker.rotation.y = PI - 0.18
+	MonsterDirector.apply_fnaf_monster_look(stalker)
 	root.add_child(stalker)
 	var anim := AssetLibrary.find_animation_player(stalker)
 	if anim != null:
@@ -889,28 +1728,31 @@ static func build_menu_diorama(parent: Node3D) -> Dictionary:
 				anim.play(aname)
 				break
 
-	# Dramatic 3-point horror corridor lighting (warm sodium foreground + cold cyan rim + crimson airlock)
+	# Dramatic FNAF 3 sickly olive-green fluorescent corridor + wet floor specular + crimson airlock depth
 	var flicker_lights: Array[Dictionary] = []
-	_add_ceiling_lamp(root, Vector3(-0.2, 0.0, -0.35), Color(1.0, 0.68, 0.30), 1.05, 8.2, false, flicker_lights, false, false)
-	_add_ceiling_lamp(root, Vector3(0.85, 0.0, -4.45), Color(0.52, 0.86, 0.96), 1.35, 8.0, false, flicker_lights, true, false)
-	_add_ceiling_lamp(root, Vector3(0.0, 0.0, -8.45), Color(1.0, 0.18, 0.14), 1.85, 10.5, true, flicker_lights, true, false)
+	_add_ceiling_lamp(root, Vector3(0.45, 0.0, -0.35), Color(0.68, 0.86, 0.38), 1.65, 9.6, false, flicker_lights, true, false)
+	_add_ceiling_lamp(root, Vector3(0.95, 0.0, -4.45), Color(0.46, 0.78, 0.52), 1.25, 8.2, false, flicker_lights, true, false)
+	_add_ceiling_lamp(root, Vector3(0.0, 0.0, -8.55), Color(0.95, 0.16, 0.12), 2.10, 10.5, true, flicker_lights, true, false)
 
-	# Dedicated rim/key SpotLight sculpting Listener-07 silhouette and right-wall stencil
-	var key_spot := SpotLight3D.new()
-	key_spot.position = Vector3(-0.35, 2.75, -0.65)
-	key_spot.light_color = Color(1.0, 0.78, 0.46)
-	key_spot.light_energy = 2.45
-	key_spot.spot_range = 8.5
-	key_spot.spot_angle = 38.0
-	key_spot.spot_attenuation = 1.15
-	key_spot.look_at_from_position(key_spot.position, Vector3(1.52, 1.35, -2.55), Vector3.UP)
-	root.add_child(key_spot)
+	# A cold light from the camera side and a red service lamp behind the mask.
+	var key := OmniLight3D.new()
+	key.position = Vector3(-0.22, 2.34, 1.74)
+	key.light_color = Color(0.69, 0.86, 0.76)
+	key.light_energy = 1.58
+	key.omni_range = 2.65
+	root.add_child(key)
+	var rim := OmniLight3D.new()
+	rim.position = Vector3(1.22, 1.92, 0.81)
+	rim.light_color = Color(1.0, 0.105, 0.032)
+	rim.light_energy = 2.7
+	rim.omni_range = 2.2
+	root.add_child(rim)
 
 	var cam := Camera3D.new()
-	cam.fov = 58.0
+	cam.fov = 42.0
 	cam.far = 30.0
-	cam.position = Vector3(-0.15, 1.48, 2.48)
-	cam.look_at_from_position(cam.position, Vector3(-0.82, 1.32, -3.40), Vector3.UP)
+	cam.position = Vector3(-0.15, 1.84, 2.48)
+	cam.look_at_from_position(cam.position, Vector3(-0.04, 1.92, 0.4), Vector3.UP)
 	root.add_child(cam)
 	cam.make_current()
 
@@ -920,6 +1762,7 @@ static func build_menu_diorama(parent: Node3D) -> Dictionary:
 		"root": root,
 		"camera": cam,
 		"stalker": stalker,
+		"rim": rim,
 		"flicker_lights": flicker_lights
 	}
 
@@ -927,6 +1770,233 @@ static func build_menu_diorama(parent: Node3D) -> Dictionary:
 # ===========================================================================
 # MASSIVE 64m x 56m (3,584 m²) 14-ROOM LIVED-IN UNDERGROUND COMPLEX
 # ===========================================================================
+static func _furnish_all_14_sectors_thematically(root: Node3D, rng: RandomNumberGenerator) -> void:
+	var m_wood := AssetLibrary.get_world_material("wood")
+	var m_metal := AssetLibrary.get_world_material("metal")
+	var m_trim := AssetLibrary.get_world_material("trim_dark")
+	var m_cer := AssetLibrary.get_world_material("ceramic_white")
+	var m_fab := AssetLibrary.get_world_material("fabric_olive")
+
+	# =========================================================================
+	# 1. Б-04 · ПАЛАТА ПРОБУЖДЕНИЯ (X: -31.82..-18.18, Z: 16.18..27.82)
+	# Existing: gurneys (-28.5,25.5), (-22.0,25.2); shelf (-28.8,16.8); cab (-31.2,18.2); locker (-31.2,23.5)
+	# =========================================================================
+	# Bedside hospital nightstands flush beside both ward gurneys + vital-signs CRT monitor
+	_add_static_box(root, Vector3(0.56, 0.72, 0.56), Vector3(-29.7, 0.36, 25.5), m_metal)
+	_add_static_box(root, Vector3(0.56, 0.72, 0.56), Vector3(-20.8, 0.36, 25.2), m_metal)
+	_add_crt_monitor_bank(root, Vector3(-29.7, 0.72, 25.5), PI * 0.45, 1, "crt_screen_radar")
+	# Nurse duty bench flush against south wall (deck y = 0.92; built-in flasks on +X, our fan on -X!)
+	_place_prop(root, "prop_lab_bench", Vector3(-25.2, 0.0, 27.36), PI, Vector3(2.1, 0.92, 0.82))
+	_add_desk_fan_and_bin(root, Vector3(-24.65, 0.92, 27.36), PI, Vector3(-1.35, 0.0, 0.10))
+	# FNAF 3 Ref 1 corner spare-equipment crate tucked cleanly in SE corner (clear of shelf & cabinet!)
+	_add_spare_parts_crate(root, Vector3(-19.2, 0.0, 26.8), -0.25)
+	_add_supply_crate_stack(root, Vector3(-19.4, 0.0, 17.2), 0.15, true)
+	_add_wall_chalkboard(root, Vector3(-18.22, 2.08, 25.2), -PI * 0.5, Vector2(1.9, 1.05))
+	_add_scattered_papers(root, Vector3(-25.2, 0.0, 25.6), rng, 4)
+
+	# =========================================================================
+	# 2. Б-05 · СТОЛОВАЯ ПЕРСОНАЛА (X: -17.82..-4.18, Z: 16.18..27.82)
+	# Existing: tables (-13.2,22.0), (-8.2,24.5); shelves (-15.5,27.2), (-6.5,27.2); cab (-5.0,27.2)
+	# =========================================================================
+	_add_canteen_table_clutter(root, Vector3(-13.2, 0.0, 22.0), 0.0)
+	_add_canteen_table_clutter(root, Vector3(-8.2, 0.0, 24.5), PI * 0.5)
+	# Cafeteria serving counter flush against south wall between the two shelving racks
+	_add_static_box(root, Vector3(3.8, 0.96, 0.84), Vector3(-11.0, 0.48, 27.36), m_metal)
+	_add_visual_box(root, Vector3(3.86, 0.05, 0.90), Vector3(-11.0, 0.985, 27.36), m_trim)
+	for tray_x in [-12.2, -11.35, -10.5]:
+		_add_visual_box(root, Vector3(0.54, 0.035, 0.38), Vector3(tray_x, 1.025, 27.32), m_cer)
+	_add_desk_fan_and_bin(root, Vector3(-9.55, 1.01, 27.36), PI, Vector3.ZERO)
+	_add_wall_chalkboard(root, Vector3(-11.0, 2.16, 27.78), PI, Vector2(2.3, 1.08))
+	_add_supply_crate_stack(root, Vector3(-5.6, 0.0, 17.0), 0.12, true)
+	_add_scattered_papers(root, Vector3(-11.0, 0.0, 23.8), rng, 4)
+
+	# =========================================================================
+	# 3. П-01 · ПРИЁМНЫЙ ОТСЕК (X: -3.82..13.82, Z: 16.18..27.82)
+	# Existing: terminal (2.2,24.5); filing (-2.8/-1.9,27.2); gurney (9.5,24.2); cab (13.2,18.5); locker (13.2,26.8)
+	# =========================================================================
+	# Side reception table cleanly beside prop_computer_terminal (never clipping into terminal monitor!)
+	_add_static_box(root, Vector3(1.10, 0.76, 0.74), Vector3(0.85, 0.38, 24.5), m_metal)
+	_add_desk_fan_and_bin(root, Vector3(0.85, 0.76, 24.5), PI, Vector3(-0.82, 0.0, 0.15))
+	# Institutional waiting benches flush against north wall (backrest touching Z = 16.22!)
+	for bx in [7.8, 10.4]:
+		_add_static_box(root, Vector3(2.1, 0.48, 0.54), Vector3(bx, 0.24, 16.54), m_wood)
+		_add_visual_box(root, Vector3(2.1, 0.52, 0.08), Vector3(bx, 0.72, 16.28), m_wood)
+	# Triage nurse bench flush against south wall (glassware on free right/left side at exact y = 0.92)
+	_place_prop(root, "prop_lab_bench", Vector3(6.2, 0.0, 27.36), PI, Vector3(2.1, 0.92, 0.82))
+	_add_lab_glassware_cluster(root, Vector3(6.65, 0.92, 27.36), PI)
+	_add_spare_parts_crate(root, Vector3(-2.6, 0.0, 16.85), -0.18)
+	_add_wall_chalkboard(root, Vector3(5.0, 2.14, 27.78), PI, Vector2(2.3, 1.10))
+	_add_wall_poster(root, Vector3(11.6, 2.16, 27.78), PI, "poster_biohazard", Vector2(0.76, 1.00), 0.02)
+
+	# =========================================================================
+	# 4. С-04 · СКЛАД ХИМЗАЩИТЫ (X: 14.18..31.82, Z: 16.18..27.82)
+	# Existing: shelves (19.5/23.5,20.5), (19.5,24.2), (28.5,27.2); desk (24.0,26.2); cab (15.2,27.2) & (31.2,26.5); locker (31.2,22.0)
+	# =========================================================================
+	_place_prop(root, "prop_shelving_rack", Vector3(27.5, 0.0, 20.5), 0.0, Vector3(1.85, 2.1, 0.65))
+	# Crates placed strictly clear of cab_ware_2 (15.2,27.2), cab_ware_1 (31.2,26.5) & loc_warehouse (31.2,22.0)
+	_add_supply_crate_stack(root, Vector3(17.6, 0.0, 27.2), 0.08, true)
+	_add_supply_crate_stack(root, Vector3(26.1, 0.0, 27.2), -0.12, true)
+	_add_supply_crate_stack(root, Vector3(16.2, 0.0, 16.9), 0.22, true)
+	_add_supply_crate_stack(root, Vector3(28.0, 0.0, 24.0), -0.15, true)
+	_add_spare_parts_crate(root, Vector3(21.4, 0.0, 27.2), 0.06)
+	# Workbench desk_hide at (24.0, 26.2) yaw=0: fan on left, glassware on right (zero overlap!)
+	_add_desk_fan_and_bin(root, Vector3(23.42, 1.02, 26.2), 0.0, Vector3(-0.78, 0.0, 0.20))
+	_add_lab_glassware_cluster(root, Vector3(24.35, 1.02, 26.2), 0.0)
+	_add_wall_poster(root, Vector3(31.78, 2.16, 20.2), -PI * 0.5, "poster_protocol", Vector2(0.76, 1.00), -0.02)
+
+	# =========================================================================
+	# 5. Х-01 · ОПЕРАЦИОННАЯ · ИЗОЛЯТОР (X: -31.82..-18.18, Z: 2.18..15.82)
+	# Existing: cage (-30.35,11.8); gurney (-23.0,11.8); bench (-21.5,15.2); desk (-24.0,6.2); cab (-31.2,5.2)
+	# =========================================================================
+	_add_surgical_lamp_rig(root, Vector3(-23.0, 0.0, 11.8))
+	_add_lab_glassware_cluster(root, Vector3(-21.95, 0.92, 15.2), 0.0)
+	_add_lab_glassware_cluster(root, Vector3(-24.0, 1.02, 6.2), 0.0)
+	# Vital-signs CRT bank flush against south/north wall clear of cage & bench
+	_add_static_box(root, Vector3(1.4, 0.94, 0.68), Vector3(-26.0, 0.47, 15.42), m_metal)
+	_add_crt_monitor_bank(root, Vector3(-26.0, 0.94, 15.42), PI, 2, "crt_screen_radar")
+	_add_spare_parts_crate(root, Vector3(-19.2, 0.0, 15.1), -0.15)
+	_add_wall_poster(root, Vector3(-23.8, 2.16, 15.78), PI, "poster_biohazard", Vector2(0.74, 0.98), 0.02)
+
+	# =========================================================================
+	# 6. М-02 · ПАТОЛОГОАНАТОМИЯ (X: -31.82..-18.18, Z: -15.82..1.82)
+	# Existing: gurneys (-27.5,-3.5), (-27.5,-8.5); bench (-21.5,-1.2); shelf (-29.0,-15.2); locker (-31.2,-11.5); cab (-31.2,-14.2)
+	# =========================================================================
+	_add_morgue_cold_wall(root, Vector3(-31.38, 0.0, -6.0), PI * 0.5, 3, 3)
+	_add_surgical_lamp_rig(root, Vector3(-27.5, 0.0, -3.5))
+	# Split glassware & diagnostic CRT monitor cleanly on opposite halves of bench (-21.5, -1.2) at exact y = 0.92
+	_add_lab_glassware_cluster(root, Vector3(-21.05, 0.92, -1.2), PI)
+	_add_crt_monitor_bank(root, Vector3(-22.15, 0.92, -1.2), PI, 1, "crt_screen_radar")
+	# Autopsy specimen counter flush against east wall
+	_place_prop(root, "prop_lab_bench", Vector3(-18.65, 0.0, -13.0), -PI * 0.5, Vector3(0.82, 0.92, 2.1))
+	_add_lab_glassware_cluster(root, Vector3(-18.65, 0.92, -12.55), -PI * 0.5)
+	_add_wall_poster(root, Vector3(-26.5, 2.16, -15.78), 0.0, "poster_protocol", Vector2(0.74, 0.98), -0.02)
+
+	# =========================================================================
+	# 7. К-03 · КРИОАРХИВ (X: -31.82..-12.18, Z: -27.82..-16.18)
+	# Existing: terminals (-28.5,-21.5/-24.5); filing (-21/-20.1/-19.2,-27.2); locker (-26.0,-27.2); desk (-22.0,-22.0); shelf (-15.5,-23.0)
+	# =========================================================================
+	_add_server_rack_bank(root, Vector3(-31.42, 0.0, -18.8), PI * 0.5, 2)
+	_add_server_rack_bank(root, Vector3(-23.2, 0.0, -27.42), 0.0, 3)
+	_add_server_rack_bank(root, Vector3(-15.8, 0.0, -27.42), 0.0, 2)
+	_add_bio_cylinder(root, Vector3(-29.8, 0.0, -26.2), true, true)
+	# Desk (-22.0, -22.0): dual green CRT monitors left, spinning desk fan right (both facing +Z into room!)
+	_add_crt_monitor_bank(root, Vector3(-22.25, 1.02, -22.0), 0.0, 2, "crt_screen_green")
+	_add_desk_fan_and_bin(root, Vector3(-21.38, 1.02, -22.0), 0.0, Vector3(-1.35, 0.0, 0.32))
+	_add_spare_parts_crate(root, Vector3(-13.2, 0.0, -17.0), 0.22)
+
+	# =========================================================================
+	# 8. Ш-00 · СЕВЕРНЫЙ ШЛЮЗ (X: -11.82..11.82, Z: -27.82..-16.18)
+	# Existing: gate (0,-27.65); pipes (±6.5,-27.65); locker (-10.5,-27.2); cab (10.8,-27.2)
+	# =========================================================================
+	_add_static_box(root, Vector3(1.6, 0.96, 0.72), Vector3(-4.2, 0.48, -27.42), m_trim)
+	_add_crt_monitor_bank(root, Vector3(-4.2, 0.96, -27.42), 0.0, 2, "crt_screen_green")
+	_add_static_box(root, Vector3(1.6, 0.96, 0.72), Vector3(4.2, 0.48, -27.42), m_trim)
+	_add_crt_monitor_bank(root, Vector3(4.2, 0.96, -27.42), 0.0, 2, "crt_screen_radar")
+	_add_supply_crate_stack(root, Vector3(-8.4, 0.0, -27.2), 0.12, true)
+	_add_supply_crate_stack(root, Vector3(8.4, 0.0, -27.2), -0.14, true)
+	# Suit-up benches flush against south wall (Z = -16.50)
+	_add_static_box(root, Vector3(2.2, 0.48, 0.54), Vector3(-9.2, 0.24, -16.52), m_wood)
+	_add_visual_box(root, Vector3(0.65, 0.08, 0.42), Vector3(-9.6, 0.52, -16.52), m_fab)
+	_add_static_box(root, Vector3(2.2, 0.48, 0.54), Vector3(9.2, 0.24, -16.52), m_wood)
+	_add_visual_box(root, Vector3(0.65, 0.08, 0.42), Vector3(9.5, 0.52, -16.52), m_fab)
+
+	# =========================================================================
+	# 9. Э-380 · ПОДСТАНЦИЯ 380В (X: 12.18..31.82, Z: -27.82..-16.18)
+	# Existing: gen (30.9,-22); locker (19.5,-27.2); pa (24.0,-27.68); cab (31.2,-17.8); barrels (29.8/28.8,-26.2)
+	# =========================================================================
+	_add_transformer_coil_unit(root, Vector3(16.4, 0.0, -27.15), 0.0)
+	_add_transformer_coil_unit(root, Vector3(26.4, 0.0, -27.15), 0.0)
+	_add_transformer_coil_unit(root, Vector3(25.6, 0.0, -16.82), PI)
+	_add_server_rack_bank(root, Vector3(13.2, 0.0, -27.42), 0.0, 1)
+	_add_supply_crate_stack(root, Vector3(28.4, 0.0, -16.9), -0.15, true)
+	_add_spare_parts_crate(root, Vector3(21.5, 0.0, -27.2), 0.14)
+	_add_wall_poster(root, Vector3(22.2, 2.16, -27.78), 0.0, "poster_vent_map", Vector2(0.82, 1.04), 0.01)
+
+	# =========================================================================
+	# 10. О-01 · ПОСТ ОХРАНЫ (X: 18.18..31.82, Z: -15.82..-0.18) — FNAF 3 OFFICE HOMAGE
+	# Existing: terminals (22.5,-4.5), (25.5,-4.5); desk (24.5,-13.5); shelf (21.5,-15.2); safe (31.1,-8); locker (31.2,-3)
+	# =========================================================================
+	# Desk (24.5,-13.5): dual glowing CCTV CRT monitors left, spinning cage fan right (both facing +Z!)
+	_add_crt_monitor_bank(root, Vector3(24.20, 1.02, -13.5), 0.0, 2, "crt_screen_green")
+	_add_desk_fan_and_bin(root, Vector3(25.08, 1.02, -13.5), 0.0, Vector3(-1.38, 0.0, 0.32))
+	_add_spare_parts_crate(root, Vector3(19.2, 0.0, -1.1), 0.25)
+	_add_server_rack_bank(root, Vector3(27.8, 0.0, -15.42), 0.0, 2)
+	# Chalkboard cleanly centered at y = 2.02 (clear below wall vent at y = 2.94 -> moved vent to x = 21.5!)
+	_add_wall_chalkboard(root, Vector3(24.5, 2.02, -15.78), 0.0, Vector2(2.3, 1.08))
+	_add_scattered_papers(root, Vector3(24.0, 0.0, -6.2), rng, 5)
+
+	# =========================================================================
+	# 11. Д-02 · САНПРОПУСКНИК (X: 18.18..31.82, Z: 0.18..15.82)
+	# Existing: curtains (23/27.5,4.5), (23,11.5); pipes (31.65,4.5/11.5); cab (31.2,14.5); shelf (28.5,15.2)
+	# =========================================================================
+	# 4 decontamination shower stalls mounted FLUSH against north (Z = 0.56) & south (Z = 15.44) walls!
+	_add_decon_shower_stall(root, Vector3(21.4, 0.0, 0.56), 0.0)
+	_add_decon_shower_stall(root, Vector3(28.2, 0.0, 0.56), 0.0)
+	_add_decon_shower_stall(root, Vector3(21.4, 0.0, 15.44), PI)
+	_add_decon_shower_stall(root, Vector3(24.6, 0.0, 15.44), PI)
+	# Stainless scrub-sink counter flush against east wall between pipes (Z = 6.2..9.8)
+	_add_static_box(root, Vector3(0.76, 0.92, 3.4), Vector3(31.42, 0.46, 8.0), m_metal)
+	for sz in [6.9, 8.0, 9.1]:
+		_add_visual_box(root, Vector3(0.52, 0.08, 0.64), Vector3(31.40, 0.95, sz), m_cer)
+	_add_supply_crate_stack(root, Vector3(19.4, 0.0, 15.1), 0.15, true)
+	_add_floor_patch(root, Vector3(21.4, 0.0, 1.4), Vector2(1.9, 1.7), 0.3, "wet_puddle", 0.007)
+	_add_floor_patch(root, Vector3(24.6, 0.0, 14.4), Vector2(2.1, 1.8), -0.4, "wet_puddle", 0.007)
+
+	# =========================================================================
+	# 12. Ц-07 · БИОЛАБОРАТОРИЯ (X: -9.82..-0.18, Z: -8.82..8.82)
+	# Existing: benches (-6.2,±4.5); bio-cyls (-8.6,±4.5), (-1.4,6.8); cab (-9.2,-8.2); locker (-1.0,-8.2)
+	# =========================================================================
+	_add_lab_glassware_cluster(root, Vector3(-6.65, 0.92, -4.5), 0.0)
+	_add_lab_glassware_cluster(root, Vector3(-6.65, 0.92, 4.5), 0.0)
+	# Symmetrical 4th bio-cylinder completely clear of loc_biolab (-1.0, -8.2) and doorway (0, 0)
+	_add_bio_cylinder(root, Vector3(-1.4, 0.0, -4.5), false, true)
+	_add_static_box(root, Vector3(1.5, 0.94, 0.72), Vector3(-8.4, 0.47, 8.38), m_metal)
+	_add_crt_monitor_bank(root, Vector3(-8.4, 0.94, 8.38), PI, 2, "crt_screen_radar")
+	_add_wall_chalkboard(root, Vector3(-9.78, 2.12, -5.2), PI * 0.5, Vector2(2.1, 1.10))
+	_add_spare_parts_crate(root, Vector3(-8.9, 0.0, 2.2), 0.25)
+
+	# =========================================================================
+	# 13. Ц-08 · АРХИВ НАБЛЮДЕНИЙ (X: 0.18..9.82, Z: -8.82..8.82)
+	# Existing: terminal (5.2,3.8); desk (5.2,-4.5); bench (6.2,-7.8); shelf (3.0,-8.2); filing (9.2,-6.2/-5.2); cab (9.2,8.2)
+	# =========================================================================
+	# Director's desk (5.2,-4.5): CRT monitors left, spinning cage fan right (zero overlap!)
+	_add_crt_monitor_bank(root, Vector3(4.82, 1.02, -4.5), 0.0, 2, "crt_screen_green")
+	_add_desk_fan_and_bin(root, Vector3(5.68, 1.02, -4.5), 0.0, Vector3(-1.35, 0.0, 0.32))
+	# Server rack flush against east wall (clear of shelf, filing & doorway at (10,0))
+	_add_server_rack_bank(root, Vector3(9.42, 0.0, -2.2), -PI * 0.5, 2)
+	_add_spare_parts_crate(root, Vector3(8.9, 0.0, 2.2), -0.20)
+	_add_wall_chalkboard(root, Vector3(0.22, 2.12, 4.5), PI * 0.5, Vector2(2.3, 1.12))
+	_add_wall_poster(root, Vector3(9.78, 2.16, 4.8), -PI * 0.5, "poster_vent_map", Vector2(0.76, 1.00), 0.02)
+	_add_scattered_papers(root, Vector3(5.2, 0.0, 2.2), rng, 5)
+
+	# =========================================================================
+	# 14. КОЛЬЦЕВЫЕ ГАЛЕРЕИ (Grand Ring Corridors — wall fire boxes, tucked corner crates, papers)
+	# =========================================================================
+	_add_supply_crate_stack(root, Vector3(-16.8, 0.0, -15.1), 0.08, true)
+	_add_supply_crate_stack(root, Vector3(16.8, 0.0, 15.1), -0.12, true)
+	_add_spare_parts_crate(root, Vector3(-9.2, 0.0, -9.85), 0.10)
+	_add_spare_parts_crate(root, Vector3(9.2, 0.0, 9.85), -0.14)
+	_add_scattered_papers(root, Vector3(-14.8, 0.0, 3.5), rng, 5)
+	_add_scattered_papers(root, Vector3(14.8, 0.0, -2.5), rng, 5)
+	_add_scattered_papers(root, Vector3(-1.5, 0.0, -12.6), rng, 4)
+	_add_scattered_papers(root, Vector3(2.5, 0.0, 12.6), rng, 4)
+	# Wall-mounted red industrial emergency fire-hose / alarm cabinets along Ring corridors
+	var m_red := AssetLibrary.get_world_material("emissive_red")
+	var fire_boxes := [
+		[Vector3(-17.78, 1.68, 0.0), PI * 0.5],
+		[Vector3(17.78, 1.68, 0.0), -PI * 0.5],
+		[Vector3(0.0, 1.68, -15.78), 0.0],
+		[Vector3(-4.0, 1.68, 15.78), PI],
+	]
+	for fb in fire_boxes:
+		var fbh := Node3D.new()
+		fbh.position = fb[0]
+		fbh.rotation.y = fb[1]
+		root.add_child(fbh)
+		_add_visual_box(fbh, Vector3(0.54, 0.68, 0.18), Vector3(0.0, 0.0, 0.08), m_trim)
+		_add_visual_box(fbh, Vector3(0.42, 0.24, 0.03), Vector3(0.0, 0.14, 0.17), m_red)
+
+
 static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = rng_seed
@@ -936,7 +2006,7 @@ static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 	parent.add_child(root)
 
 	var we := WorldEnvironment.new()
-	we.environment = make_horror_environment(0.14)
+	we.environment = make_horror_environment(0.088)
 	root.add_child(we)
 
 	var m_floor := AssetLibrary.get_world_material("floor")
@@ -1362,7 +2432,7 @@ static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 		["prop_medical_curtain", Vector3(-25.2, 0, 25.0), PI * 0.5, Vector3(0.2, 1.8, 1.6)],
 		["prop_iv_drip", Vector3(-29.8, 0, 24.5), 0.0, Vector3.ZERO],
 		["prop_iv_drip", Vector3(-20.8, 0, 26.0), 0.5, Vector3.ZERO],
-		["prop_shelving_rack", Vector3(-28.8, 0, 16.8), 0.0, Vector3(1.85, 2.1, 0.65)],
+		["prop_shelving_rack", Vector3(-30.4, 0, 16.62), 0.0, Vector3(1.85, 2.1, 0.65)],
 		["prop_pipes", Vector3(-31.65, 0, 19.5), -PI * 0.5, Vector3.ZERO],
 
 		# Room 2: Staff Canteen
@@ -1467,26 +2537,107 @@ static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 	for rp in rich_props:
 		_place_prop(root, rp[0], rp[1], rp[2], rp[3])
 
-	# --- ATMOSPHERIC CEILING LIGHTING ACROSS ALL 14 SECTORS ---
+	# --- RICH ROOM-BY-ROOM THEMATIC FURNISHING ACROSS ALL 14 SECTORS ---
+	_furnish_all_14_sectors_thematically(root, rng)
+
+	# --- FNAF 3 x НИИ-07 ENVIRONMENTAL ATMOSPHERE (WET PUDDLES, CABLES, DUCTS, VENTS, OBSERVATION WINDOWS & POSTERS) ---
+	# Glossy reflective wet floor puddles across Ring Galleries, Ward, Morgue, Bio-Lab & Decon (Ref 3)
+	var puddle_specs := [
+		[Vector3(-25.0, 0.0, 20.4), Vector2(2.4, 1.8), 0.3],
+		[Vector3(-15.2, 0.0, 6.2), Vector2(2.8, 2.0), -0.2],
+		[Vector3(-14.6, 0.0, -3.5), Vector2(2.5, 2.2), 0.5],
+		[Vector3(-15.0, 0.0, -12.6), Vector2(2.6, 1.9), 0.1],
+		[Vector3(0.0, 0.0, -12.4), Vector2(3.1, 2.0), -0.3],
+		[Vector3(14.5, 0.0, -5.2), Vector2(2.7, 2.1), 0.4],
+		[Vector3(14.8, 0.0, 6.0), Vector2(2.5, 1.9), -0.5],
+		[Vector3(-3.0, 0.0, 12.6), Vector2(3.0, 2.0), 0.2],
+		[Vector3(-5.5, 0.0, 2.2), Vector2(2.4, 1.8), -0.4],
+		[Vector3(-25.2, 0.0, -6.2), Vector2(2.6, 2.1), 0.6],
+		[Vector3(25.0, 0.0, 7.8), Vector2(3.2, 2.4), 0.15],
+		[Vector3(0.0, 0.0, -21.8), Vector2(3.0, 2.1), -0.25],
+	]
+	for ps in puddle_specs:
+		_add_floor_patch(root, ps[0], ps[1], ps[2], "wet_puddle", 0.007)
+
+	# Crisscrossing glinting overhead metallic cables across corridors, Ward, Bio-Lab & Security (Ref 1 & 2)
+	_add_hanging_cable_web(root, Vector3(-28.0, 3.24, 19.0), Vector3(-21.2, 3.16, 23.2), 0.34, 3)
+	_add_hanging_cable_web(root, Vector3(-17.4, 3.22, 10.5), Vector3(-10.6, 3.12, 7.5), 0.36, 2)
+	_add_hanging_cable_web(root, Vector3(-17.4, 3.20, -2.5), Vector3(-10.6, 3.14, -5.8), 0.34, 3)
+	_add_hanging_cable_web(root, Vector3(-7.0, 3.24, -15.4), Vector3(4.5, 3.14, -10.2), 0.38, 2)
+	_add_hanging_cable_web(root, Vector3(10.6, 3.22, -6.5), Vector3(17.4, 3.12, -3.0), 0.34, 2)
+	_add_hanging_cable_web(root, Vector3(10.6, 3.20, 6.2), Vector3(17.4, 3.14, 9.8), 0.34, 2)
+	_add_hanging_cable_web(root, Vector3(-9.4, 3.22, -3.5), Vector3(-0.6, 3.16, 2.5), 0.32, 2)
+	_add_hanging_cable_web(root, Vector3(19.0, 3.24, -11.5), Vector3(29.5, 3.16, -6.5), 0.36, 3)
+
+	# Curved ribbed metallic ventilation ducts emerging from corridor & lab ceilings (strictly clear of posters & vents!)
+	_add_ribbed_vent_duct(root, Vector3(-19.2, 3.36, 17.2), 0.0)
+	_add_ribbed_vent_duct(root, Vector3(-10.5, 3.36, 4.0), PI)
+	_add_ribbed_vent_duct(root, Vector3(-10.5, 3.36, -6.5), PI)
+	_add_ribbed_vent_duct(root, Vector3(10.5, 3.36, -3.5), 0.0)
+	_add_ribbed_vent_duct(root, Vector3(10.5, 3.36, 5.5), 0.0)
+	_add_ribbed_vent_duct(root, Vector3(-1.0, 3.36, -15.4), PI * 0.5)
+	_add_ribbed_vent_duct(root, Vector3(29.8, 3.36, -11.0), 0.0)
+	_add_ribbed_vent_duct(root, Vector3(-28.5, 3.36, -3.5), PI)
+
+	# Recessed wall vent grates with dripping vertical grime streaks (strictly clear of chalkboards & posters!)
+	_add_wall_vent_grate(root, Vector3(-22.2, 2.94, 16.21), 0.0, true)
+	_add_wall_vent_grate(root, Vector3(-17.79, 2.94, 4.5), PI * 0.5, true)
+	_add_wall_vent_grate(root, Vector3(-10.21, 2.94, -3.2), -PI * 0.5, true)
+	_add_wall_vent_grate(root, Vector3(10.21, 2.94, -3.0), PI * 0.5, true)
+	_add_wall_vent_grate(root, Vector3(17.79, 2.94, 3.2), -PI * 0.5, true)
+	_add_wall_vent_grate(root, Vector3(21.4, 2.94, -15.79), 0.0, true)
+	_add_wall_vent_grate(root, Vector3(-5.0, 2.94, 8.79), PI, true)
+	_add_wall_vent_grate(root, Vector3(5.0, 2.94, -8.79), 0.0, true)
+
+	# FNAF 3 Ref 1-style heavy iron observation windows (clear of shelving racks & doors!)
+	_add_observation_window(root, Vector3(24.5, 2.18, -0.21), PI, 3.2, 1.22)    # Security Command looking South
+	_add_observation_window(root, Vector3(5.0, 2.18, -8.79), 0.0, 3.4, 1.22)     # Observation Archive north wall
+	_add_observation_window(root, Vector3(-0.21, 2.18, -4.5), -PI * 0.5, 2.8, 1.18) # Bio-Lab inner observation glass
+	_add_observation_window(root, Vector3(-27.2, 2.26, 16.21), 0.0, 2.2, 1.06)   # Ward B-04 corridor observation window (above shelf!)
+
+	# Eerie sickly-green dual doorway spotlights above key hallways (Ref 1 left doorway)
+	_add_dual_door_spotlights(root, Vector3(-24.72, 3.12, 16.35), 0.0)
+	_add_dual_door_spotlights(root, Vector3(-14.0, 3.12, 10.8), 0.0)
+	_add_dual_door_spotlights(root, Vector3(14.0, 3.12, -10.8), PI)
+	_add_dual_door_spotlights(root, Vector3(0.0, 3.12, -15.4), 0.0)
+
+	# Aged НИИ-07 scientific posters & diagrams (neatly spaced, straight/minimal tilt, zero overlap!)
+	_add_wall_poster(root, Vector3(-22.2, 2.04, 16.21), 0.0, "poster_biohazard", Vector2(0.72, 0.94), -0.01)
+	_add_wall_poster(root, Vector3(-21.1, 2.04, 16.21), 0.0, "poster_acoustic", Vector2(0.70, 0.92), 0.01)
+	_add_wall_poster(root, Vector3(-17.79, 2.18, 5.6), PI * 0.5, "poster_protocol", Vector2(0.72, 0.96), 0.02)
+	_add_wall_poster(root, Vector3(-17.79, 2.16, -2.5), PI * 0.5, "poster_biohazard", Vector2(0.72, 0.96), -0.04)
+	_add_wall_poster(root, Vector3(-10.21, 2.18, 3.8), -PI * 0.5, "poster_acoustic", Vector2(0.74, 0.98), 0.03)
+	_add_wall_poster(root, Vector3(10.21, 2.18, -4.2), PI * 0.5, "poster_vent_map", Vector2(0.74, 0.98), -0.03)
+	_add_wall_poster(root, Vector3(17.79, 2.18, -3.5), -PI * 0.5, "poster_protocol", Vector2(0.72, 0.96), 0.03)
+	_add_wall_poster(root, Vector3(18.21, 2.18, -11.5), PI * 0.5, "poster_vent_map", Vector2(0.72, 0.96), -0.02)
+	_add_wall_poster(root, Vector3(-5.0, 2.18, -8.79), 0.0, "poster_biohazard", Vector2(0.76, 1.00), 0.02)
+	_add_wall_poster(root, Vector3(2.2, 2.18, -9.21), PI, "poster_acoustic", Vector2(0.74, 0.98), -0.04)
+	_add_wall_poster(root, Vector3(-2.5, 2.18, 15.79), PI, "poster_protocol", Vector2(0.72, 0.96), 0.03)
+
+	# --- FNAF 3 SICKLY OLIVE-GREEN FLUORESCENT LIGHTING ACROSS ALL 14 SECTORS ---
 	var flicker_lights: Array[Dictionary] = []
-	_add_ceiling_lamp(root, Vector3(-25.0, 0, 22.0), Color(0.96, 0.68, 0.32), 0.95, 12.5, false, flicker_lights) # Ward B-04 (sodium)
-	_add_ceiling_lamp(root, Vector3(-11.0, 0, 22.0), Color(0.92, 0.64, 0.28), 0.85, 12.5, true, flicker_lights)  # Canteen (flickering sodium)
-	_add_ceiling_lamp(root, Vector3(5.0, 0, 22.0), Color(0.76, 0.88, 0.92), 0.92, 13.5, false, flicker_lights)   # Triage (sterile)
-	_add_ceiling_lamp(root, Vector3(23.5, 0, 22.0), Color(1.0, 0.62, 0.20), 1.02, 13.5, false, flicker_lights)  # Warehouse (amber)
-	_add_ceiling_lamp(root, Vector3(-24.5, 0, 9.5), Color(0.56, 0.90, 0.98), 1.12, 12.8, true, flicker_lights)   # Operating Theater (cold surgical)
-	_add_ceiling_lamp(root, Vector3(-25.0, 0, -7.0), Color(0.48, 0.82, 0.92), 0.92, 13.0, true, flicker_lights)  # Autopsy Morgue (cold cyan)
-	_add_ceiling_lamp(root, Vector3(-22.0, 0, -22.0), Color(0.52, 0.88, 0.86), 0.95, 13.5, false, flicker_lights)# Cryo-Archive (cryo cyan)
-	_add_ceiling_lamp(root, Vector3(0.0, 0, -22.5), Color(1.0, 0.18, 0.14), 1.65, 15.5, true, flicker_lights)    # Evacuation Airlock (crimson beacon)
-	_add_ceiling_lamp(root, Vector3(22.5, 0, -22.0), Color(1.0, 0.56, 0.18), 1.15, 13.5, true, flicker_lights)   # Power Substation (sodium arc)
-	_add_ceiling_lamp(root, Vector3(25.0, 0, -8.0), Color(0.95, 0.76, 0.42), 0.95, 12.5, false, flicker_lights)  # Security Command (amber)
-	_add_ceiling_lamp(root, Vector3(25.0, 0, 8.0), Color(0.58, 0.86, 0.86), 0.88, 12.5, true, flicker_lights)    # Decontamination (damp fluorescent)
-	_add_ceiling_lamp(root, Vector3(-5.0, 0, 0.0), Color(0.42, 0.96, 0.62), 1.02, 11.5, false, flicker_lights)   # Bio-Lab (bio-green)
-	_add_ceiling_lamp(root, Vector3(5.0, 0, 0.0), Color(0.96, 0.72, 0.36), 0.95, 11.5, false, flicker_lights)    # Observation (amber)
-	# Ring Corridor Lamps (warm sodium corridor pools)
-	_add_ceiling_lamp(root, Vector3(-14.0, 0, 0.0), Color(0.94, 0.62, 0.24), 0.82, 13.5, false, flicker_lights)
-	_add_ceiling_lamp(root, Vector3(14.0, 0, 0.0), Color(0.94, 0.62, 0.24), 0.82, 13.5, false, flicker_lights)
-	_add_ceiling_lamp(root, Vector3(0.0, 0, -12.5), Color(0.94, 0.62, 0.24), 0.82, 13.5, false, flicker_lights)
-	_add_ceiling_lamp(root, Vector3(0.0, 0, 12.5), Color(0.94, 0.62, 0.24), 0.82, 13.5, false, flicker_lights)
+	_add_ceiling_lamp(root, Vector3(-25.0, 0, 22.0), Color(0.68, 0.84, 0.38), 1.25, 11.5, true, flicker_lights)  # Ward B-04 (sickly olive fluorescent)
+	_add_ceiling_lamp(root, Vector3(-11.0, 0, 22.0), Color(0.64, 0.78, 0.34), 1.10, 11.5, true, flicker_lights)  # Canteen (flickering olive)
+	_add_ceiling_lamp(root, Vector3(5.0, 0, 22.0), Color(0.58, 0.80, 0.52), 1.18, 12.0, false, flicker_lights)   # Triage (stale greenish-white)
+	_add_ceiling_lamp(root, Vector3(23.5, 0, 22.0), Color(0.82, 0.68, 0.26), 1.22, 12.0, true, flicker_lights)   # Warehouse (dull oxidized amber)
+	_add_ceiling_lamp(root, Vector3(-24.5, 0, 9.5), Color(0.42, 0.82, 0.66), 1.28, 11.8, true, flicker_lights)   # Operating Theater (sickly cold teal)
+	_add_ceiling_lamp(root, Vector3(-25.0, 0, -7.0), Color(0.38, 0.76, 0.64), 1.15, 12.0, true, flicker_lights)  # Autopsy Morgue (cold damp cyan-green)
+	_add_ceiling_lamp(root, Vector3(-22.0, 0, -22.0), Color(0.40, 0.78, 0.66), 1.18, 12.0, false, flicker_lights)# Cryo-Archive (cryo teal)
+	_add_ceiling_lamp(root, Vector3(0.0, 0, -22.5), Color(0.96, 0.16, 0.12), 1.85, 14.0, true, flicker_lights)   # Evacuation Airlock (crimson beacon)
+	_add_ceiling_lamp(root, Vector3(22.5, 0, -22.0), Color(0.88, 0.60, 0.22), 1.32, 12.5, true, flicker_lights)  # Power Substation (sodium arc)
+	_add_ceiling_lamp(root, Vector3(25.0, 0, -8.0), Color(0.70, 0.86, 0.38), 1.28, 11.5, false, flicker_lights)  # Security Command (FNAF 3 office olive!)
+	_add_ceiling_lamp(root, Vector3(25.0, 0, 8.0), Color(0.46, 0.80, 0.62), 1.15, 11.5, true, flicker_lights)    # Decontamination (damp fluorescent)
+	_add_ceiling_lamp(root, Vector3(-5.0, 0, 0.0), Color(0.36, 0.94, 0.48), 1.25, 11.2, false, flicker_lights)   # Bio-Lab (toxic bio-green)
+	_add_ceiling_lamp(root, Vector3(5.0, 0, 0.0), Color(0.68, 0.84, 0.36), 1.22, 11.2, true, flicker_lights)     # Observation Archive (olive office)
+	# Ring Corridor Lamps (rhythmic FNAF 3 olive-green pools reflecting off wet checkerboard floor!)
+	_add_ceiling_lamp(root, Vector3(-14.0, 0, 0.0), Color(0.64, 0.82, 0.36), 1.12, 11.4, true, flicker_lights)
+	_add_ceiling_lamp(root, Vector3(-14.2, 0, 10.2), Color(0.60, 0.78, 0.34), 1.05, 11.0, false, flicker_lights)
+	_add_ceiling_lamp(root, Vector3(-14.2, 0, -10.2), Color(0.56, 0.76, 0.36), 1.05, 11.0, true, flicker_lights)
+	_add_ceiling_lamp(root, Vector3(14.0, 0, 0.0), Color(0.64, 0.82, 0.36), 1.12, 11.4, false, flicker_lights)
+	_add_ceiling_lamp(root, Vector3(14.2, 0, 10.2), Color(0.60, 0.78, 0.34), 1.05, 11.0, true, flicker_lights)
+	_add_ceiling_lamp(root, Vector3(14.2, 0, -10.2), Color(0.58, 0.78, 0.34), 1.05, 11.0, false, flicker_lights)
+	_add_ceiling_lamp(root, Vector3(0.0, 0, -12.5), Color(0.62, 0.80, 0.34), 1.10, 11.4, true, flicker_lights)
+	_add_ceiling_lamp(root, Vector3(0.0, 0, 12.5), Color(0.64, 0.82, 0.36), 1.10, 11.4, false, flicker_lights)
 
 	# --- 16 SEARCHABLE DRAWER CABINETS ACROSS ALL WINGS ---
 	var cab_specs := [
@@ -1635,7 +2786,9 @@ static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 		nav_adj[e[0]].append(e[1])
 		nav_adj[e[1]].append(e[0])
 
-	_bake_static_boxes(root, 28.0)
+	_bake_static_boxes(root, 24.0)
+	var fan_blades: Array[Node3D] = []
+	_collect_fan_blades(root, fan_blades)
 
 	return {
 		"root": root,
@@ -1663,6 +2816,7 @@ static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 		"cabinets": cabinets,
 		"initial_spawns": initial_spawns,
 		"flicker_lights": flicker_lights,
+		"fan_blades": fan_blades,
 		"nav_nodes": nav_nodes,
 		"nav_adj": nav_adj
 	}

@@ -114,12 +114,24 @@ const STRINGS: Dictionary = {
 		"en": "Settings"
 	},
 	"SET_SENS": {
-		"ru": "Чувствительность",
+		"ru": "Чувствительность камеры",
 		"en": "Look sensitivity"
 	},
 	"SET_VOL": {
-		"ru": "Громкость",
-		"en": "Volume"
+		"ru": "Общая громкость",
+		"en": "Master volume"
+	},
+	"VOICE_SETTINGS": {
+		"ru": "Настройки голоса",
+		"en": "Voice settings"
+	},
+	"MIC_SENSITIVITY": {
+		"ru": "Чувствительность микрофона",
+		"en": "Microphone sensitivity"
+	},
+	"TEAM_VOLUME": {
+		"ru": "Громкость голосов команды",
+		"en": "Team voice volume"
 	},
 	"SET_MIC": {
 		"ru": "Микрофон",
@@ -166,8 +178,8 @@ const STRINGS: Dictionary = {
 		"en": "How to play"
 	},
 	"HOW_BODY": {
-		"ru": "1. Сенсорное управление (телефон / планшет):\n- Левый стик: лёгкий наклон для шага, до внешнего края для бега.\n- Правая часть экрана: ведите пальцем для обзора, двойное касание для действия (двери, предметы, шкаф, сейф, генератор, клетка). Можно нажать и прямо на подсказку по центру.\n- Кнопки справа: фонарь, присед, задержка дыхания (удерживайте) и бросок/сброс (появляется, когда в руках предмет).\n\n2. Клавиатура и геймпад:\n- Клавиатура: WASD идти, Shift бежать, C / Ctrl присесть, E / ЛКМ действие, F фонарь, R сменить батарею, ПКМ / G / Q применить или бросить, Пробел задержать дыхание, Tab / J досье, 1-5 / Колесо слоты, V рация.\n- Геймпад: левый стик идти, правый обзор, A/X действие, B присед, Y фонарь, LB/RB слоты, вниз бросить, вверх батарея, LT дыхание, L3 бег, View досье.\n\n3. Выход через северный шлюз:\n- Таймера нет. Снимите 4 замка со шлюза: доски (монтировка), кабель (болторез), энергоблок (предохранитель), замок (мастер-ключ из сейфа).\n- Слухач-07 слеп, но прощупывает комнаты сонаром у дверей и проверяет шкафы. При звуке сонара или шагах у шкафа задержите дыхание. Битое стекло и коляски обходите в приседе.\n- Решётки вентиляции откручиваются отвёрткой без шума. Сирены на стенах отвлекают монстра, а пойманных напарников можно выпустить из клетки в Хирургии.",
-		"en": "1. Touch controls (phone / tablet):\n- Left stick: push lightly to walk, push to the outer ring to sprint.\n- Right side of screen: drag to look around, double-tap to interact with doors, items, lockers, the safe, generator, or cage. You can also tap the center prompt.\n- Right buttons: Flashlight, Crouch, Hold Breath (press and hold), and Drop/Throw (shown when holding an item).\n\n2. PC & Gamepad:\n- Keyboard: WASD move, Shift sprint, C / Ctrl crouch, E / Left Click interact, F flashlight, R swap battery, Right Click / G / Q use or drop, Space hold breath, Tab / J dossier, 1-5 / Wheel slots, V push-to-talk.\n- Gamepad: Left Stick move, Right Stick look, A/X interact, B crouch, Y flashlight, LB/RB slots, D-Pad Down drop, D-Pad Up swap battery, LT hold breath, L3 sprint, View dossier.\n\n3. Escaping NII-07:\n- Clear 4 locks on the North Airlock with no time limit: planks (crowbar), cable (bolt cutters), power unit (fuse), and padlock (master key inside the safe).\n- Listener-07 is blind. It clicks at doorways to scan rooms and checks lockers. Hold your breath when it scans or listens nearby, and crouch past broken glass and wheelchairs.\n- Use a screwdriver to open vents quietly, trigger intercom sirens to draw it away, and free trapped teammates from the Surgery cage."
+		"ru": "1. Сенсорное управление (телефон / планшет):\n- Левый стик: плавная ходьба в любом направлении.\n- Правая часть экрана: ведите пальцем для обзора, два тапа для действия (взять предмет, открыть дверь, шкаф, сейф, генератор, клетку). Можно нажать и прямо на подсказку по центру.\n- Кнопки справа под большой палец: бег (отдельная кнопка), присед, отключение охлаждения (удерживайте), фонарь, микрофон и сброс/бросок предмета.\n\n2. Клавиатура и геймпад:\n- Клавиатура: WASD идти, Shift бежать, C / Ctrl присесть, E / ЛКМ действие, F фонарь, R сменить батарею, ПКМ / G / Q применить или бросить, Пробел отключить охлаждение, Tab / J досье, 1-5 / Колесо слоты, V рация.\n- Геймпад: левый стик идти, правый обзор, A/X действие, B присед, Y фонарь, LB/RB слоты, вниз бросить, вверх батарея, LT отключить охлаждение, L3 бег, View досье.\n\n3. Выход через северный шлюз:\n- Таймера нет. Снимите 4 замка со шлюза: доски (монтировка), кабель (болторез), энергоблок (предохранитель), замок (мастер-ключ из сейфа).\n- Слухач-07 слеп, но прощупывает комнаты сонаром у дверей и проверяет шкафы. При звуке сонара или шагах у шкафа отключите охлаждение. За 6 секунд ядро перегреется, и клапан выдаст вас шипением. Битое стекло и коляски обходите в приседе.\n- Решётки вентиляции откручиваются отвёрткой без шума. Сирены на стенах отвлекают монстра. В кооперативе говорите в микрофон: напарники слышат вас с эффектом расстояния. После второго попадания с повреждённым визором робот отключается навсегда, а инструменты падают на пол.",
+		"en": "1. Touch controls (phone / tablet):\n- Left stick: smooth walking in any direction.\n- Right side of screen: drag to look around, double-tap to interact (take items, open doors, lockers, the safe, generator, or cage). You can also tap the center prompt.\n- Right thumb buttons: dedicated Sprint button, Crouch, Stop cooling (press and hold), Flashlight, Microphone, and Drop/Throw (active when holding an item).\n\n2. PC & Gamepad:\n- Keyboard: WASD move, Shift sprint, C / Ctrl crouch, E / Left Click interact, F flashlight, R swap battery, Right Click / G / Q use or drop, Space stop cooling, Tab / J dossier, 1-5 / Wheel slots, V push-to-talk.\n- Gamepad: Left Stick move, Right Stick look, A/X interact, B crouch, Y flashlight, LB/RB slots, D-Pad Down drop, D-Pad Up swap battery, LT stop cooling, L3 sprint, View dossier.\n\n3. Escaping NII-07:\n- Clear 4 locks on the North Airlock with no time limit: planks (crowbar), cable (bolt cutters), power unit (fuse), and padlock (master key inside the safe).\n- Listener-07 is blind. It clicks at doorways to scan rooms and checks lockers. Stop cooling when it scans or listens nearby, and crouch past broken glass and wheelchairs.\n- Use a screwdriver to open vents quietly, trigger intercom sirens to draw it away, and use your mic in co-op for 3D proximity voice chat. A second catch while damaged permanently shuts down your unit and drops key tools for surviving teammates."
 	},
 	# --- HUD, DOSSIER & INSTRUMENT READOUTS ---
 	"OBJ_HEADER": {
@@ -216,7 +228,7 @@ const STRINGS: Dictionary = {
 	},
 	"ACOUSTIC_HOLD": {
 		"ru": "ТИХО",
-		"en": "HOLD"
+		"en": "QUIET"
 	},
 	"VITALS_HEALTHY": {
 		"ru": "В норме",
@@ -229,10 +241,6 @@ const STRINGS: Dictionary = {
 	"VITALS_CAGED": {
 		"ru": "В клетке",
 		"en": "Caged"
-	},
-	"BREATH_HOLDING": {
-		"ru": "Задержка дыхания",
-		"en": "Holding breath"
 	},
 	"POSTURE_STAND": {
 		"ru": "Стоя",
@@ -255,12 +263,12 @@ const STRINGS: Dictionary = {
 		"en": "Downed"
 	},
 	"STATUS_ECHOLOCATE": {
-		"ru": "Сонар Слухача-07. Замрите или не дышите.",
-		"en": "Sonar pulse. Freeze or hold breath."
+		"ru": "Сонар Слухача-07. Замрите и отключите кулеры.",
+		"en": "Sonar pulse. Freeze and stop cooling."
 	},
 	"STATUS_SNIFFING": {
-		"ru": "Он у двери шкафа. Задержите дыхание.",
-		"en": "It's right outside. Hold your breath."
+		"ru": "Он у двери шкафа. Отключите кулеры.",
+		"en": "It's right outside. Stop cooling."
 	},
 	"STATUS_STUNNED": {
 		"ru": "Слухач-07 оглушён",
@@ -324,8 +332,8 @@ const STRINGS: Dictionary = {
 		"en": "Stun flare"
 	},
 	"ITEM_medkit": {
-		"ru": "Аптечка",
-		"en": "Medkit"
+		"ru": "Ремкомплект",
+		"en": "Repair toolbox"
 	},
 	"ITEM_screwdriver": {
 		"ru": "Отвёртка",
@@ -462,8 +470,8 @@ const STRINGS: Dictionary = {
 		"en": "Surgery holding cage"
 	},
 	"CAGE_TRANSITION_SUB": {
-		"ru": "Слухач-07 запер вас в клетке. Вещи остались при вас. Откройте засов, когда шаги стихнут, и найдите аптечку.",
-		"en": "Listener-07 dragged you into the Surgery cage. Your gear is still on you. Open the latch once it leaves and find a medkit."
+		"ru": "Слухач-07 запер вас в клетке. Визор барахлит, но вещи при вас. Откройте засов, когда шаги стихнут, и найдите ремкомплект.",
+		"en": "Listener-07 dragged you into the Surgery cage. Your visor is glitching, but your gear is still on you. Open the latch once it leaves and find a repair toolbox."
 	},
 	"VICTORY_TITLE": {
 		"ru": "Вы выбрались",
@@ -486,8 +494,8 @@ const STRINGS: Dictionary = {
 		"en": "Adrenaline shot: silent sprint for 10s"
 	},
 	"TOAST_MEDKIT_USED": {
-		"ru": "Раны перевязаны",
-		"en": "Wounds patched up"
+		"ru": "Корпус и визор починены",
+		"en": "Chassis and visor repaired"
 	},
 	"TOAST_FLARE_USED": {
 		"ru": "Фальшфейер пошёл. Он оглушит Слухача-07.",
@@ -505,9 +513,9 @@ const STRINGS: Dictionary = {
 		"ru": "Сирена орёт в секторе «%s». Слухач-07 идёт туда.",
 		"en": "Siren active in %s. Monster heading there."
 	},
-	"TOAST_GASP": {
-		"ru": "Воздух кончился, вы громко вдохнули.",
-		"en": "Out of breath. You gasped loudly."
+	"TOAST_OVERHEAT": {
+		"ru": "Перегрев! Сброс пара выдал вашу позицию.",
+		"en": "Overheat! The pressure valve gave you away."
 	},
 	"TOAST_MP_SYNC": {
 		"ru": "Подключено к игре хоста",
@@ -567,16 +575,16 @@ const STRINGS: Dictionary = {
 		"en": "Press F for your flashlight and E to grab the tool ahead in Ward B-04."
 	},
 	"TUT_STEP_3": {
-		"ru": "Удерживайте Пробел, чтобы не дышать, когда Слухач-07 пускает сонар или проверяет шкаф.",
-		"en": "Hold Space to hold your breath when Listener-07 clicks nearby or checks your locker."
+		"ru": "Зажмите Пробел, LT или кнопку вентилятора, чтобы заглушить кулеры. Отпустите до 100%, иначе шипение выдаст вас.",
+		"en": "Hold Space, LT or the fan button to silence cooling. Release before 100% or the pressure valve will give you away."
 	},
 	"TUT_STEP_4": {
 		"ru": "Откройте досье на Tab. Снимите 4 замка с Северного шлюза, таймера нет.",
 		"en": "Press Tab to open your Dossier. Clear all 4 North Airlock locks to get out."
 	},
 	"TUT_STEP_1_TOUCH": {
-		"ru": "Двигайтесь левым стиком (до края для бега). Кнопка приседа справа делает шаги тише.",
-		"en": "Use the left stick to move (push to the edge to run) and tap Crouch to stay quiet."
+		"ru": "Левый стик отвечает за шаг. Для бега нажимайте отдельную кнопку бега справа, для тишины кнопку приседа.",
+		"en": "Use the left stick to walk. Tap the Sprint button on the right to run, or Crouch to stay quiet."
 	},
 	"TUT_STEP_2_TOUCH": {
 		"ru": "Нажмите фонарь справа и дважды коснитесь правой части экрана, чтобы взять инструмент в палате Б-04.",
@@ -593,6 +601,54 @@ const STRINGS: Dictionary = {
 	"SET_REPLAY_TUTORIAL": {
 		"ru": "Повторить обучение",
 		"en": "Replay tutorial"
+	},
+	"PROMPT_DOUBLETAP_HINT": {
+		"ru": "Два тапа по экрану: взять / открыть / использовать (%d/3)",
+		"en": "Double-tap screen: take / open / use (%d/3)"
+	},
+	"COOP_NAME_GATE_TITLE": {
+		"ru": "Имя игрока",
+		"en": "Player name"
+	},
+	"COOP_NAME_GATE_SUB": {
+		"ru": "Введите позывной перед входом в кооп. Если оставить поле пустым, игра выдаст случайное смешное имя на английском.",
+		"en": "Enter your name before joining co-op. Leave blank to get a random funny English name."
+	},
+	"COOP_NAME_GATE_REROLL": {
+		"ru": "Случайное",
+		"en": "Random"
+	},
+	"COOP_NAME_GATE_ENTER": {
+		"ru": "Войти в кооп",
+		"en": "Enter co-op"
+	},
+	"STATUS_SPECTATING": {
+		"ru": "ВЫ ВЫБЫЛИ · НАБЛЮДЕНИЕ: %s",
+		"en": "ELIMINATED · SPECTATING: %s"
+	},
+	"SPECTATE_NEXT_BTN": {
+		"ru": "Другой напарник",
+		"en": "Next teammate"
+	},
+	"TOAST_ELIMINATED": {
+		"ru": "Критическая поломка. Инструменты сброшены на пол.",
+		"en": "Critical shutdown. Key tools dropped on the floor."
+	},
+	"TOAST_ALLY_ELIMINATED": {
+		"ru": "%s выбыл из игры",
+		"en": "%s was eliminated"
+	},
+	"GAMEOVER_SQUAD_SUB": {
+		"ru": "Весь отряд выбыл в НИИ-07.",
+		"en": "The entire squad was lost in NII-07."
+	},
+	"PAUSE_INVITE_BTN": {
+		"ru": "Позвать друга (код: %s)",
+		"en": "Invite friend (code: %s)"
+	},
+	"TOAST_INVITE_SHARED": {
+		"ru": "Код %s и ссылка на игру готовы к отправке",
+		"en": "Code %s and Play Store link ready to share"
 	}
 }
 

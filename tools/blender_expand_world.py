@@ -5,7 +5,7 @@ import bmesh
 import numpy as np
 from mathutils import Euler, Vector
 
-BASE_GAME = "/Users/nuralynuriden/Desktop/Хоррор игра/game"
+BASE_GAME = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "game"))
 TEX_DIR = os.path.join(BASE_GAME, "assets", "textures")
 MODEL_DIR = os.path.join(BASE_GAME, "assets", "models")
 ICON_DIR = os.path.join(BASE_GAME, "assets", "icons")

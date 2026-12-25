@@ -7,16 +7,16 @@ const WORLD_RANGE := 17.0
 const RAY_COUNT := 108
 const REDRAW_INTERVAL := 0.066
 
-# НИИ-07 Design System Tokens
-const COL_INK := Color(0.039, 0.047, 0.043, 0.96)
-const COL_PANEL := Color(0.067, 0.082, 0.075, 0.92)
-const COL_RULE := Color(0.851, 0.824, 0.757, 0.14)
-const COL_PAPER := Color(0.867, 0.839, 0.769, 1.0)
-const COL_PAPER_DIM := Color(0.612, 0.592, 0.541, 1.0)
-const COL_SODIUM := Color(0.890, 0.635, 0.231, 1.0)
-const COL_SIGNAL := Color(0.800, 0.227, 0.180, 1.0)
-const COL_PHOSPHOR := Color(0.557, 0.863, 0.620, 1.0)
-const COL_COLD := Color(0.498, 0.722, 0.784, 1.0)
+# НИИ-07 × FNAF 3 CRT Phosphor Terminal Tokens
+const COL_INK := Color(0.022, 0.036, 0.020, 0.95)
+const COL_PANEL := Color(0.045, 0.072, 0.040, 0.90)
+const COL_RULE := Color(0.560, 0.740, 0.360, 0.24)
+const COL_PAPER := Color(0.840, 0.910, 0.740, 1.0)
+const COL_PAPER_DIM := Color(0.540, 0.660, 0.450, 1.0)
+const COL_SODIUM := Color(0.680, 0.870, 0.380, 1.0)
+const COL_SIGNAL := Color(0.860, 0.200, 0.160, 1.0)
+const COL_PHOSPHOR := Color(0.500, 0.920, 0.460, 1.0)
+const COL_COLD := Color(0.420, 0.820, 0.720, 1.0)
 
 var player: ListenerPlayer = null
 var monster_director: MonsterDirector = null

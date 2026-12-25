@@ -26,13 +26,13 @@
 
 **DEAD DECIBEL** (`v4.1.0`) is a first-person 3D acoustic survival horror game built on **Godot 4.7** (`GL Compatibility`) for **Android** and **macOS**, paired with a zero-dependency **Node.js WebSocket relay** for 1–4 player co-op and real-time 3D proximity voice chat.
 
-Trapped inside sealed underground Soviet medical research institute **НИИ-07**, you must stay quiet, monitor your decibel output and breath, outsmart the blind acoustic predator **Listener-07**, break all **4 security seals** on the North Evacuation Airlock, and escape alive—with **zero artificial day limits or countdown timers**.
+Trapped inside sealed underground Soviet medical research institute **НИИ-07**, you must stay quiet, monitor your noise and core temperature, outsmart the blind acoustic predator **Listener-07**, break all **4 security seals** on the North Evacuation Airlock, and escape alive—with **zero artificial day limits or countdown timers**.
 
 ### Key Mechanics
 
 - **Real-Time Acoustic Stealth & Live Microphone Detection (`AcousticBus`)**:
   - Sprinting, opening/slamming doors, stepping on shattered glass, bumping hospital wheelchairs, and even **speaking into your real microphone** (`8 kHz` capture with automatic ambient noise-floor calibration) emit physical sound radii tracked on the CRT acoustic oscilloscope (`dB`).
-  - **Hold Breath (`Space` / `LT`)**: Quiet your breathing and stabilize viewmodel/head sway while Listener-07 stalks nearby, managing breath stamina carefully.
+  - **Stop cooling (`Space` / `LT` / fan button)** silences your robot. Release before the heat meter reaches 100% in six seconds. Overheating vents steam and reveals your position. Let the core cool to 25% and release the button before trying again.
 - **Acoustic AI Predator — Listener-07 (`MonsterDirector`)**:
   - Multi-state stalker (`PATROL`, `ECHOLOCATE` sonar bone-click bursts, `INVESTIGATE` with multi-waypoint post-chase sweeps, `INSPECT_LOCKER`, `CHASE` with door bashing, `STUNNED`, `COOLDOWN`).
   - Dynamic crimson aura & proximity footstep micro-tremors within `9.0 m` (automatically disabled when **Reduce Motion** is enabled).
@@ -96,11 +96,11 @@ The `64 m × 56 m` institute features two-tone Soviet institutional architecture
 
 - **Zero-Dependency WebSocket Relay (`relay/server.mjs`)**: Pure Node.js HTTP + RFC 6455 WebSocket server (`PORT=8787` default) with 4-character room codes, public/private lobby discovery, and strict RAM-only message routing.
 - **Full World & Late-Join Sync**: Friends can join **mid-match** and automatically receive the host's live world snapshot (open doors, vents, drawers, remaining pickups, airlock seal progress, holding cage lock state, and Listener-07 position).
-- **3D Proximity Voice Chat**: Streams `8 kHz` mono 8-bit PCM packets (`AudioEffectCapture`) strictly in RAM across `Auto`, `Push-to-Talk [V]`, or `Off` modes.
+- **Voice chat** uses 8 kHz mono PCM in 80 ms packets. Everyone in the open lobby can hear speech. In a match, the listener hears nearby players in 3D. Settings previews stay on the device. Hold the mic button or V for push-to-talk. Muting your mic leaves incoming audio on.
 - **Resilient Netcode**: `25 s` call-freeze grace period (`CALL_FREEZE_GRACE_MS`) for mobile app switches/calls plus automatic **Host Migration** if the room host disconnects.
 - **macOS Quick Launchers**:
   - `Кооп на одном Mac.command` — launches the local relay + two game windows side-by-side (`ws://127.0.0.1:8787`, mics muted for local desk play).
-  - `Мультиплеер по сети.command` — launches the relay + automatic LAN IP (`ws://<LAN_IP>:8787`) + optional `cloudflared` public `wss://` tunnel copied to clipboard.
+  - `Мультиплеер по сети.command` — opens the Internet lobby browser. Host on demand via a temporary Cloudflare tunnel or set `ECHO7_INTERNET_SERVER` to a shared WSS relay. The Wi-Fi tab discovers nearby public lobbies via UDP. See [multiplayer setup](МУЛЬТИПЛЕЕР.md).
 
 ---
 
@@ -166,8 +166,10 @@ godot --path game
 > Note: Keep private Android keystores and credentials out of version control. `game/export_presets.cfg` is intentionally ignored/kept local; use `game/export_presets.example.cfg` as your template.
 
 ```bash
-cp game/export_presets.example.cfg game/export_presets.cfg
-# Fill in your local keystore/debug, keystore/release, keystore/release_user, and keystore/release_password
+cp -n game/export_presets.example.cfg game/export_presets.cfg
+# Configure the release keystore locally. Leave all three debug fields empty for Godot defaults.
+# Install the Android build template for Godot 4.7.2, then rebuild the microphone plugin.
+bash tools/android/build.sh
 
 godot --headless --path game --import
 godot --headless --path game --export-release "Android APK" ../builds/dead-decibel.apk
@@ -203,7 +205,7 @@ kill "$RELAY_PID" 2>/dev/null || true
 
 **МЁРТВЫЙ ДЕЦИБЕЛ** (`DEAD DECIBEL`, `v4.1.0`) — кооперативный (1–4 игрока) и одиночный 3D-хоррор от первого лица на движке **Godot 4.7** (`GL Compatibility`) для **Android** и **macOS** с собственным WebSocket-ретранслятором на Node.js без внешних зависимостей.
 
-Вы заперты на закрытом этаже советского подземного биоинститута **НИИ-07**. В мире нет таймера дней и обратного отсчёта: выживание зависит от тишины, контроля дыхания, тактического использования фонаря, шкафов и приманок, а также слаженной командной работы.
+Вы заперты на закрытом этаже советского подземного биоинститута **НИИ-07**. В мире нет таймера дней и обратного отсчёта: выживание зависит от тишины, контроля температуры ядра, тактического использования фонаря, шкафов и приманок, а также слаженной командной работы.
 
 ### Ключевые особенности
 

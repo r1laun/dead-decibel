@@ -14,6 +14,12 @@ const STATE_CHASE := "CHASE"
 const STATE_STUNNED := "STUNNED"
 const STATE_COOLDOWN := "COOLDOWN"
 
+const ListenerPose := preload("res://scripts/monsters/listener_pose.gd")
+# Metres per two boot contacts, authored in tools/listener_motion.py.
+const MODEL_SCALE := 1.07
+const GAITS := {"walk": 1.82 * MODEL_SCALE, "stalk": 2.28 * MODEL_SCALE, "run": 2.72 * MODEL_SCALE}
+const LEFT_CONTACT := 0.54
+
 const GRID_MIN_X := -32.0
 const GRID_MAX_X := 32.0
 const GRID_MIN_Z := -28.0
@@ -46,11 +52,25 @@ var _jumpscare_face_light: OmniLight3D = null
 var _jumpscare_active: bool = false
 var _jumpscare_skel: Skeleton3D = null
 var _jumpscare_head_bone: int = -1
+var _eye_mat: StandardMaterial3D = null
+var _tube_mat: StandardMaterial3D = null
 var _aura_phase: float = 0.0
+var _model: Node3D
+var _pose: ListenerPose
+var _anim_key := ""
+var _planted_yaw := 0.0
+var _alert_offset := 0.0
+var _ram_time := 0.0
+var _remote_pos := Vector3.ZERO
+var _remote_yaw := 0.0
+var _chase_lurch_t: float = 0.0
+var _spark_sfx_cd: float = 0.0
+var _has_chase_visual_lock: bool = false
+var _using_direct_chase_path: bool = false
+var _chase_post_arrival_pause: float = 0.0
 var _current_path: Array[Vector3] = []
 var _goal_pos: Vector3 = Vector3.ZERO
 var _state_timer: float = 0.0
-var _step_accum: float = 0.0
 var _saw_player_enter_locker_id: String = ""
 var _inspect_locker_id: String = ""
 var _inspect_grace_timer: float = 0.0
@@ -98,12 +118,7 @@ var _search_points: Array[Vector3] = []
 var _search_points_generated: bool = false
 var _search_pause_timer: float = 0.0
 
-var _anim_map: Dictionary = {
-	"idle": "",
-	"walk": "",
-	"run": "",
-	"attack": ""
-}
+var _anim_map: Dictionary = {}
 
 
 func _ready() -> void:
@@ -124,6 +139,19 @@ func clear_stalker() -> void:
 	stalker_body = null
 	anim_player = null
 	_aura_light = null
+	_eye_mat = null
+	_tube_mat = null
+	_model = null
+	_pose = null
+	_anim_key = ""
+	_anim_map.clear()
+	_exhaust.clear()
+	_exhaust_timer = 0.0
+	_alert_offset = 0.0
+	_ram_time = 0.0
+	_remote_yaw = 0.0
+	_chase_lurch_t = 0.0
+	_spark_sfx_cd = 0.0
 	_current_path.clear()
 	_saw_player_enter_locker_id = ""
 	_inspect_locker_id = ""
@@ -162,6 +190,9 @@ func clear_stalker() -> void:
 	_search_points.clear()
 	_search_points_generated = false
 	_search_pause_timer = 0.0
+	_has_chase_visual_lock = false
+	_using_direct_chase_path = false
+	_chase_post_arrival_pause = 0.0
 	state = STATE_PATROL
 
 
@@ -209,16 +240,26 @@ func spawn_stalker(
 	col_shape.position = Vector3(0.0, 0.98, 0.0)
 	stalker_body.add_child(col_shape)
 
+	_remote_pos = spawn_pos
 	var model := AssetLibrary.instantiate_model("monster_stalker")
+	_model = model
+	model.scale = Vector3.ONE * MODEL_SCALE
+	var rig := _find_skeleton(model)
+	if rig != null:
+		_pose = ListenerPose.new()
+		rig.add_child(_pose)
+	apply_fnaf_monster_look(model)
+	_cache_emissive_mats(model)
 	stalker_body.add_child(model)
 	stalker_node = stalker_body
 	add_child(stalker_node)
 
 	var aura := OmniLight3D.new()
-	aura.position = Vector3(0, 1.95, -0.25)
-	aura.light_color = Color(0.85, 0.12, 0.10)
-	aura.light_energy = 0.35
-	aura.omni_range = 3.4
+	aura.position = Vector3(0, 1.85, -0.22)
+	aura.light_color = Color(0.78, 0.14, 0.10)
+	aura.light_energy = 0.14
+	aura.omni_range = 2.6
+	aura.omni_attenuation = 1.85
 	aura.shadow_enabled = false
 	stalker_node.add_child(aura)
 	_aura_light = aura
@@ -226,19 +267,13 @@ func spawn_stalker(
 
 	anim_player = AssetLibrary.find_animation_player(model)
 	if anim_player != null:
+		# Sample poses from accumulated displacement after move_and_slide.
+		anim_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 		for aname in anim_player.get_animation_list():
-			var low := aname.to_lower()
-			var anim := anim_player.get_animation(aname)
-			if anim != null and not low.contains("attack"):
-				anim.loop_mode = Animation.LOOP_LINEAR
-			if low.contains("idle"):
-				_anim_map["idle"] = aname
-			elif low.contains("walk"):
-				_anim_map["walk"] = aname
-			elif low.contains("run"):
-				_anim_map["run"] = aname
-			elif low.contains("attack"):
-				_anim_map["attack"] = aname
+			var key := aname.to_lower()
+			_anim_map[key] = aname
+			var cyclic := GAITS.has(key) or key in ["idle", "listen"]
+			anim_player.get_animation(aname).loop_mode = Animation.LOOP_LINEAR if cyclic else Animation.LOOP_NONE
 		_play_anim("walk")
 
 	active = true
@@ -256,6 +291,9 @@ func spawn_stalker(
 	_repath_cd = 0.0
 	_ambient_vocal_timer = randf_range(5.5, 10.5)
 	_listen_pause_timer = 0.0
+	_has_chase_visual_lock = false
+	_using_direct_chase_path = false
+	_chase_post_arrival_pause = 0.0
 	_pick_next_patrol_target()
 
 
@@ -263,6 +301,7 @@ func reset_after_catch(retreat_pos: Vector3) -> void:
 	if not active or stalker_node == null:
 		return
 	end_jumpscare_pose()
+	_reset_pose_offsets()
 	stalker_node.global_position = retreat_pos
 	if stalker_body != null:
 		stalker_body.velocity = Vector3.ZERO
@@ -293,11 +332,102 @@ func reset_after_catch(retreat_pos: Vector3) -> void:
 	_whisker_cached_dir = Vector3.ZERO
 	_whisker_last_in_dir = Vector3.ZERO
 	_whisker_was_clear = true
+	_has_chase_visual_lock = false
+	_using_direct_chase_path = false
+	_chase_post_arrival_pause = 0.0
 	state = STATE_COOLDOWN
 	_state_timer = 4.2
 	_current_path.clear()
 	_play_anim("idle")
 	stalker_state_changed.emit(state)
+
+
+static func _darken_monster_materials_recursive(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			var sc := mi.mesh.get_surface_count()
+			for s_i in range(sc):
+				var src_mat: Material = mi.get_surface_override_material(s_i)
+				if src_mat == null:
+					src_mat = mi.mesh.surface_get_material(s_i)
+				if src_mat is StandardMaterial3D:
+					var orig := src_mat as StandardMaterial3D
+					var dup := orig.duplicate() as StandardMaterial3D
+					var mname := orig.resource_name.to_lower()
+					if mname.contains("visor"):
+						# Cold piercing pale-green camera aperture eye (FNAF 3 corridor eye-glint!)
+						dup.emission_enabled = true
+						dup.emission = Color(0.74, 1.0, 0.68)
+						dup.emission_energy_multiplier = 4.8
+						dup.albedo_color = Color(0.88, 1.0, 0.84)
+					elif mname.contains("tube") or (orig.emission_enabled and mname.contains("glow")):
+						# Warm sickly-green glowing Soviet glass vacuum tubes inside fractured chest cavity
+						dup.emission_enabled = true
+						dup.emission = Color(0.56, 0.92, 0.22)
+						dup.emission_energy_multiplier = 2.6
+						dup.albedo_color = Color(0.76, 0.96, 0.42)
+					elif mname.contains("void") or mname.contains("maw"):
+						# Pure pitch-black zero-reflection empty eye socket & acoustic slit abyss
+						dup.albedo_color = Color(0.002, 0.002, 0.002, 1.0)
+						dup.metallic_specular = 0.0
+						dup.roughness = 1.0
+						dup.metallic = 0.0
+					elif mname.contains("vine"):
+						# Wet, dark slimy subterranean bio-vines dragging along the damp floor
+						dup.albedo_color = Color(
+							dup.albedo_color.r * 0.78,
+							dup.albedo_color.g * 0.86,
+							dup.albedo_color.b * 0.72,
+							dup.albedo_color.a
+						)
+						dup.roughness = 0.24
+						dup.metallic = 0.04
+					elif mname.contains("chrome") or mname.contains("copper"):
+						dup.albedo_color = Color(
+							dup.albedo_color.r * 0.85,
+							dup.albedo_color.g * 0.86,
+							dup.albedo_color.b * 0.80,
+							dup.albedo_color.a
+						)
+						dup.roughness = clampf(dup.roughness, 0.20, 0.36)
+						dup.metallic = maxf(dup.metallic, 0.86)
+					else:
+						# Damp weathered Soviet olive-enamel & oiled rusted steel
+						dup.albedo_color = Color(
+							dup.albedo_color.r * 0.82,
+							dup.albedo_color.g * 0.86,
+							dup.albedo_color.b * 0.76,
+							dup.albedo_color.a
+						)
+						dup.roughness = clampf(dup.roughness * 0.76, 0.22, 0.56)
+						dup.metallic = maxf(dup.metallic, 0.16)
+					mi.set_surface_override_material(s_i, dup)
+	for ch in node.get_children():
+		_darken_monster_materials_recursive(ch)
+
+
+static func apply_fnaf_monster_look(model: Node3D) -> void:
+	if model == null:
+		return
+	_darken_monster_materials_recursive(model)
+
+
+func _cache_emissive_mats(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for s_i in range(mi.mesh.get_surface_count()):
+				var mat := mi.get_surface_override_material(s_i)
+				if mat is StandardMaterial3D:
+					var sm := mat as StandardMaterial3D
+					var mn := sm.resource_name.to_lower()
+					if mn.contains("visor") and _eye_mat == null:
+						_eye_mat = sm
+					elif mn.contains("tube") and _tube_mat == null:
+						_tube_mat = sm
+	for ch in node.get_children():
+		_cache_emissive_mats(ch)
 
 
 func _find_skeleton(n: Node) -> Skeleton3D:
@@ -315,7 +445,9 @@ func get_jumpscare_head_world_pos() -> Vector3:
 		return Vector3.ZERO
 	if _jumpscare_skel != null and is_instance_valid(_jumpscare_skel) and _jumpscare_skel.is_inside_tree():
 		if _jumpscare_head_bone >= 0 and _jumpscare_head_bone < _jumpscare_skel.get_bone_count():
-			return _jumpscare_skel.global_transform * _jumpscare_skel.get_bone_global_pose(_jumpscare_head_bone).origin
+			# The hinge is at the neck socket, below the centre of the grille.
+			var hinge := _jumpscare_skel.get_bone_global_pose(_jumpscare_head_bone)
+			return _jumpscare_skel.global_transform * hinge.origin + Vector3.UP * 0.075
 	return stalker_node.global_position + Vector3(0.0, 1.72, 0.0)
 
 
@@ -325,6 +457,9 @@ func trigger_jumpscare_pose(cam: Camera3D) -> void:
 	if cam == null or not is_instance_valid(cam) or not cam.is_inside_tree():
 		return
 	_jumpscare_active = true
+	# The first-person attack is staged at a fixed lens distance.
+	_model.scale = Vector3.ONE
+	_reset_pose_offsets()
 	state = STATE_COOLDOWN
 	_state_timer = 3.5
 	_current_path.clear()
@@ -404,7 +539,8 @@ func trigger_jumpscare_pose(cam: Camera3D) -> void:
 	stalker_node.force_update_transform()
 
 	if anim_player != null and is_instance_valid(anim_player):
-		anim_player.speed_scale = 1.6
+		_anim_key = "attack"
+		anim_player.speed_scale = 1.0
 		var atk_name: String = _anim_map.get("attack", "")
 		if not atk_name.is_empty():
 			anim_player.stop()
@@ -425,18 +561,39 @@ func trigger_jumpscare_pose(cam: Camera3D) -> void:
 
 	if _jumpscare_face_light != null and is_instance_valid(_jumpscare_face_light):
 		_jumpscare_face_light.queue_free()
-	var face_local := stalker_node.to_local(get_jumpscare_head_world_pos())
 	var face_light := OmniLight3D.new()
-	face_light.position = face_local + Vector3(0.18, 0.16, -0.46)
-	face_light.light_color = Color(1.0, 0.30, 0.14)
-	face_light.light_energy = 2.9
-	face_light.omni_range = 3.0
+	face_light.light_color = Color(0.82, 0.95, 0.73)
+	face_light.omni_range = 1.1
 	face_light.shadow_enabled = false
 	stalker_node.add_child(face_light)
 	_jumpscare_face_light = face_light
+	sample_jumpscare(0.0)
+
+
+func sample_jumpscare(elapsed: float) -> void:
+	# The camera reads this same pose before drawing, even between physics ticks.
+	if not _jumpscare_active:
+		return
+	if anim_player != null and anim_player.is_playing():
+		anim_player.seek(floorf(elapsed * 12.0) / 12.0, true)
+	var face := stalker_node.to_local(get_jumpscare_head_world_pos())
+	_jumpscare_face_light.position = face + Vector3(-0.21, -0.12, -0.34)
+	var reveal := 0.84 if SaveState.reduce_motion else smoothstep(0.14, 0.24, elapsed)
+	var strike := 0.0 if SaveState.reduce_motion else smoothstep(0.60, 0.70, elapsed)
+	_jumpscare_face_light.light_energy = 0.04 + 0.61 * reveal + 0.18 * strike
+	# Catch the other half of the mask with the red spill from the chassis.
+	if _aura_light != null:
+		_aura_light.position = face + Vector3(0.25, 0.03, -0.22)
+		_aura_light.light_color = Color(1.0, 0.13, 0.04)
+		_aura_light.light_energy = 0.08 + 0.40 * reveal + 0.18 * strike
 
 
 func end_jumpscare_pose() -> void:
+	if _jumpscare_active and _model != null:
+		_model.scale = Vector3.ONE * MODEL_SCALE
+	if _jumpscare_active and _aura_light != null:
+		_aura_light.position = Vector3(0.0, 1.85, -0.22)
+		_aura_light.light_energy = 0.22
 	_jumpscare_active = false
 	_jumpscare_skel = null
 	_jumpscare_head_bone = -1
@@ -463,9 +620,13 @@ func stun_with_flare(flare_pos: Vector3, stun_radius: float = 10.5) -> bool:
 		_search_points.clear()
 		_search_points_generated = false
 		_search_pause_timer = 0.0
+		_has_chase_visual_lock = false
+		_using_direct_chase_path = false
+		_chase_post_arrival_pause = 0.0
 		_current_path.clear()
 		state = STATE_STUNNED
 		_state_timer = 5.5
+		_play_anim("stunned", true)
 		SynthAudio.play_3d("monster_roar", stalker_node.global_position + Vector3(0, 1.8, 0), 1.5, 1.25)
 		stalker_state_changed.emit(state)
 		return true
@@ -480,6 +641,7 @@ func trigger_echolocation() -> void:
 		return
 	state = STATE_ECHOLOCATE
 	_state_timer = 1.75
+	_play_anim("echolocate", true)
 	_echolocate_cooldown = randf_range(12.5, 17.5)
 	_last_echo_time_sec = Time.get_ticks_msec() * 0.001
 	SynthAudio.play_3d("echolocate_click", stalker_node.global_position + Vector3(0, 1.85, 0), 1.5)
@@ -491,8 +653,16 @@ func notify_player_hid_in_locker(locker_id: String, player_pos: Vector3) -> void
 	if not active or stalker_node == null:
 		return
 	var dist := stalker_node.global_position.distance_to(player_pos)
-	if state == STATE_CHASE and dist < 8.0 and _has_line_of_sight(player_pos + Vector3(0, 1.2, 0)):
+	if state == STATE_CHASE and dist < 11.5 and _has_line_of_sight(player_pos + Vector3(0, 1.2, 0)):
 		_saw_player_enter_locker_id = locker_id
+		_state_timer = maxf(_state_timer, 5.5)
+		_chase_post_arrival_pause = 0.0
+		if lockers_ref.has(locker_id):
+			var ex_pos: Vector3 = lockers_ref[locker_id]["exit_pos"]
+			_goal_pos = Vector3(ex_pos.x, 0.0, ex_pos.z)
+			_using_direct_chase_path = false
+			_last_planned_goal = _goal_pos
+			_build_nav_path_to(_goal_pos)
 	else:
 		_saw_player_enter_locker_id = ""
 
@@ -511,7 +681,8 @@ func begin_locker_inspection(locker_id: String) -> void:
 	state = STATE_INSPECT_LOCKER
 	var lk: Dictionary = lockers_ref[locker_id]
 	var stand_pos: Vector3 = lk["exit_pos"]
-	_build_nav_path_to(Vector3(stand_pos.x, 0.0, stand_pos.z))
+	_goal_pos = Vector3(stand_pos.x, 0.0, stand_pos.z)
+	_build_nav_path_to(_goal_pos)
 	SynthAudio.play_3d("monster_snarl", stalker_node.global_position + Vector3(0, 1.8, 0), -1.0, 0.88)
 	stalker_state_changed.emit(state)
 
@@ -523,20 +694,22 @@ func on_network_noise(world_pos: Vector3, radius: float, source_tag: String = ""
 
 
 func apply_remote_stalker_state(data: Dictionary) -> void:
-	if stalker_node == null or NetRelay.is_host:
+	if stalker_node == null or NetRelay.is_host or _jumpscare_active:
 		return
 	if typeof(data.get("pos")) == TYPE_ARRAY and data["pos"].size() >= 3:
 		var p: Array = data["pos"]
-		stalker_node.global_position = stalker_node.global_position.lerp(
-			Vector3(float(p[0]), float(p[1]), float(p[2])), 0.45
-		)
-	stalker_node.rotation.y = lerp_angle(stalker_node.rotation.y, float(data.get("yaw", 0.0)), 0.45)
+		_remote_pos = Vector3(float(p[0]), float(p[1]), float(p[2]))
+		if stalker_node.global_position.distance_squared_to(_remote_pos) > 9.0:
+			stalker_node.global_position = _remote_pos
+	_remote_yaw = float(data.get("yaw", 0.0))
+	_ram_time = clampf(float(data.get("ram", 0.0)), 0.0, 0.36)
 	var new_st := str(data.get("state", state))
 	if new_st != state:
 		state = new_st
 		if state == STATE_ECHOLOCATE:
 			_last_echo_time_sec = Time.get_ticks_msec() * 0.001
 			echolocation_pulsed.emit(stalker_node.global_position)
+			SynthAudio.play_3d("echolocate_click", stalker_node.global_position + Vector3.UP * 1.85, 1.5)
 		stalker_state_changed.emit(state)
 	var anim_key := str(data.get("anim", "walk"))
 	_play_anim(anim_key)
@@ -577,13 +750,14 @@ func has_recent_echolocation_ping() -> bool:
 
 
 func _on_local_noise(world_pos: Vector3, radius: float, source_tag: String) -> void:
-	if not NetRelay.room_code.is_empty() and not NetRelay.is_host:
+	if not NetRelay.room_code.is_empty() and (not NetRelay.is_host or source_tag == "overheat"):
 		NetRelay.send_game_event("noise", {
 			"pos": [snappedf(world_pos.x, 0.05), snappedf(world_pos.y, 0.05), snappedf(world_pos.z, 0.05)],
 			"r": snappedf(radius, 0.1),
 			"tag": source_tag
 		})
-		return
+		if not NetRelay.is_host:
+			return
 	_evaluate_hearing(world_pos, radius, source_tag)
 
 
@@ -598,14 +772,20 @@ func _evaluate_hearing(world_pos: Vector3, radius: float, source_tag: String = "
 	var goal := Vector3(world_pos.x, 0.0, world_pos.z)
 
 	if state == STATE_CHASE:
-		if is_distraction and _sense_any_survivor().is_empty():
-			# Lured away from a blind search by a thrown bottle or PA siren!
+		if _has_chase_visual_lock:
+			# Already locked visually onto survivor: never let stale footstep noise hijack direct pursuit!
+			return
+		if is_distraction:
+			# Lured away while searching without visual lock by a thrown bottle or PA siren!
 			_saw_player_enter_locker_id = ""
 		else:
 			_goal_pos = goal
-			if _repath_cd <= 0.0:
-				_repath_cd = 0.35
+			_state_timer = maxf(_state_timer, 4.2)
+			_chase_post_arrival_pause = 0.0
+			if _current_path.is_empty() or _repath_cd <= 0.0 or goal.distance_to(_last_planned_goal) > 1.25:
+				_repath_cd = 0.30
 				_last_planned_goal = _goal_pos
+				_using_direct_chase_path = false
 				_build_nav_path_to(_goal_pos)
 			return
 
@@ -642,16 +822,14 @@ func _evaluate_hearing(world_pos: Vector3, radius: float, source_tag: String = "
 	if prev in [STATE_PATROL, STATE_ECHOLOCATE] or (is_distraction and prev != STATE_INVESTIGATE):
 		_alert_snap_timer = 0.55
 		if to_sound.length_squared() > 0.0001:
-			_alert_snap_yaw = atan2(-to_sound.x, -to_sound.z)
-			stalker_node.rotation.y = _alert_snap_yaw
+			_face_sound(atan2(-to_sound.x, -to_sound.z))
 		_alert_flare_timer = 0.75
 		SynthAudio.play_3d("monster_chatter", stalker_node.global_position + Vector3(0, 1.82, 0), 1.0, randf_range(0.94, 1.08))
 		stalker_state_changed.emit(state)
 	elif is_distraction:
 		_alert_snap_timer = 0.35
 		if to_sound.length_squared() > 0.0001:
-			_alert_snap_yaw = atan2(-to_sound.x, -to_sound.z)
-			stalker_node.rotation.y = _alert_snap_yaw
+			_face_sound(atan2(-to_sound.x, -to_sound.z))
 		_alert_flare_timer = 0.65
 		SynthAudio.play_3d("monster_chatter", stalker_node.global_position + Vector3(0, 1.82, 0), 0.5, randf_range(0.96, 1.10))
 
@@ -664,6 +842,11 @@ func _update_aura_light(delta: float) -> void:
 		return
 	_aura_phase += delta
 	var rm := SaveState.reduce_motion
+	# Sample the baked diaphragm so the electrical response follows the
+	# actual click burst, interruption or recovery, including during blends.
+	var aperture := _pose.aperture() if _pose != null else 1.0
+	var pulse := smoothstep(0.86, 1.32, aperture)
+	var power := smoothstep(0.05, 0.90, aperture)
 	var target_col := Color(0.85, 0.12, 0.10)
 	var target_energy := 0.35
 	var target_range := 3.4
@@ -676,7 +859,7 @@ func _update_aura_light(delta: float) -> void:
 		STATE_ECHOLOCATE:
 			target_col = Color(1.0, 0.36, 0.12)
 			target_range = 4.0
-			target_energy = 0.72 if rm else (0.58 + 0.38 * absf(sin(_aura_phase * 8.5)))
+			target_energy = 0.72 if rm else (0.58 + 0.38 * pulse)
 		STATE_INVESTIGATE, STATE_INSPECT_LOCKER:
 			target_col = Color(0.95, 0.22, 0.12)
 			target_range = 3.8
@@ -688,7 +871,7 @@ func _update_aura_light(delta: float) -> void:
 		STATE_STUNNED:
 			target_col = Color(0.62, 0.25, 0.20)
 			target_range = 2.4
-			target_energy = 0.12 if rm else (0.08 + 0.10 * maxf(0.0, sin(_aura_phase * 29.0)))
+			target_energy = 0.12 if rm else (0.06 + 0.19 * power)
 		STATE_COOLDOWN:
 			target_col = Color(0.70, 0.10, 0.10)
 			target_range = 2.8
@@ -700,9 +883,60 @@ func _update_aura_light(delta: float) -> void:
 		target_energy = maxf(target_energy, 1.25) if rm else (maxf(target_energy, 1.05) + 0.55 * absf(sin(_aura_phase * 27.0)))
 
 	var alpha := 1.0 - exp(-delta * 10.0)
+	# A little reflected light from the steel grille catches the mask as
+	# the eye comes down to the height of the slats.
+	var light_pos := Vector3(0.0, 1.85, -0.22)
+	if _anim_key == "inspect":
+		light_pos = Vector3(0.4, 1.34, -1.06)
+		target_energy *= 0.48
+	_aura_light.position = _aura_light.position.lerp(light_pos, alpha)
 	_aura_light.light_color = _aura_light.light_color.lerp(target_col, alpha)
 	_aura_light.light_energy = lerpf(_aura_light.light_energy, target_energy, alpha)
 	_aura_light.omni_range = lerpf(_aura_light.omni_range, target_range, alpha)
+
+	# Live broken-AI hardware optics: camera eye lens & fractured chest vacuum tubes + chase sparks!
+	_spark_sfx_cd = maxf(0.0, _spark_sfx_cd - maxf(delta, 0.0))
+	if _eye_mat != null or _tube_mat != null:
+		var eye_col := Color(0.74, 1.0, 0.68)
+		var eye_e := 4.8
+		var tube_col := Color(0.56, 0.92, 0.22)
+		var tube_e := 2.5
+		match state:
+			STATE_PATROL, STATE_COOLDOWN:
+				eye_e = 4.8 if rm or _jumpscare_active else lerpf(0.8, 4.8, power)
+				tube_e = 2.3 if rm else lerpf(0.9, 2.3 + 0.35 * sin(_aura_phase * 2.4), power)
+			STATE_ECHOLOCATE:
+				eye_col = Color(0.68, 1.0, 0.88)
+				eye_e = 4.5 if rm else lerpf(2.8, 6.8, pulse)
+				tube_e = 3.2 if rm else lerpf(2.0, 3.8, pulse)
+			STATE_INVESTIGATE, STATE_INSPECT_LOCKER:
+				eye_col = Color(0.88, 0.96, 0.42)
+				eye_e = 5.4 if rm else (5.0 + 1.2 * sin(_aura_phase * 9.0))
+				tube_col = Color(0.82, 0.86, 0.22)
+				tube_e = 3.2
+			STATE_CHASE:
+				# Overheated malfunctioning servo overdrive: flickers sickly green <-> emergency crimson-amber!
+				var glitch := (not rm) and (sin(_aura_phase * 29.0) * cos(_aura_phase * 17.0) > 0.35)
+				eye_col = Color(1.0, 0.24, 0.14) if glitch else Color(0.92, 1.0, 0.48)
+				eye_e = 6.2 if rm else (7.4 if glitch else 5.2)
+				tube_col = Color(1.0, 0.34, 0.12) if glitch else Color(0.78, 0.94, 0.24)
+				tube_e = 4.2 if glitch else 3.0
+				if _spark_sfx_cd <= 0.0 and stalker_node != null:
+					_spark_sfx_cd = randf_range(1.6, 3.2)
+					SynthAudio.play_3d("amb_lamp_buzz", stalker_node.global_position + Vector3(0, 1.55, 0), -7.5, randf_range(0.85, 1.18))
+			STATE_STUNNED:
+				eye_col = Color(0.85, 1.0, 0.92)
+				eye_e = 1.2 if rm else lerpf(0.10, 5.8, power)
+				tube_e = 0.6 if rm else lerpf(0.16, 3.4, power)
+				if _spark_sfx_cd <= 0.0 and stalker_node != null:
+					_spark_sfx_cd = randf_range(0.55, 1.15)
+					SynthAudio.play_3d("amb_lamp_buzz", stalker_node.global_position + Vector3(0, 1.75, 0), -5.0, randf_range(0.95, 1.25))
+		if _eye_mat != null:
+			_eye_mat.emission = eye_col
+			_eye_mat.emission_energy_multiplier = eye_e
+		if _tube_mat != null:
+			_tube_mat.emission = tube_col
+			_tube_mat.emission_energy_multiplier = tube_e
 
 
 func _update_ambient_vocals(delta: float) -> void:
@@ -716,23 +950,53 @@ func _update_ambient_vocals(delta: float) -> void:
 		SynthAudio.play_3d(clip, stalker_node.global_position + Vector3(0, 1.82, 0), vol, randf_range(0.90, 1.12))
 
 
-func _apply_step_tremor() -> void:
+func _apply_step_tremor(scale_mult: float = 1.0) -> void:
 	if local_player == null or local_player.is_dead or SaveState.reduce_motion or stalker_node == null:
 		return
 	var d := stalker_node.global_position.distance_to(local_player.global_position)
-	if d <= 9.0:
-		var falloff := clampf(1.0 - (d / 9.0), 0.0, 1.0)
-		var trauma := falloff * (0.20 if state == STATE_CHASE else 0.11)
+	if d <= 9.5:
+		var falloff := clampf(1.0 - (d / 9.5), 0.0, 1.0)
+		var trauma := falloff * (0.22 if state == STATE_CHASE else 0.13) * scale_mult
 		local_player.add_camera_trauma(trauma)
 
 
 func _enter_post_chase_search() -> void:
 	state = STATE_INVESTIGATE
+	_has_chase_visual_lock = false
+	_using_direct_chase_path = false
+	_chase_post_arrival_pause = 0.0
 	_post_chase_sweeps_left = randi_range(1, 2)
 	_last_sweep_idx = _nearest_nav_idx(stalker_node.global_position) if not nav_nodes.is_empty() else -1
 	_state_timer = 1.4
 	SynthAudio.play_3d("monster_snarl", stalker_node.global_position + Vector3(0, 1.8, 0), -2.5, 0.85)
 	stalker_state_changed.emit(state)
+
+
+func _trigger_local_catch(from_locker_id: String = "") -> void:
+	if local_player != null and is_instance_valid(local_player) and local_player.is_hiding_in_locker:
+		var lid := from_locker_id if not from_locker_id.is_empty() else local_player.current_locker_id
+		if lockers_ref.has(lid):
+			var lk: Dictionary = lockers_ref[lid]
+			lk["occupied"] = false
+			var door_piv := lk.get("door_pivot") as Node3D
+			if is_instance_valid(door_piv):
+				door_piv.rotation.y = 0.0
+			local_player.exit_locker(lk["exit_pos"])
+		else:
+			local_player.exit_locker(local_player.global_position)
+	_saw_player_enter_locker_id = ""
+	_inspect_locker_id = ""
+	_has_chase_visual_lock = false
+	_using_direct_chase_path = false
+	_chase_post_arrival_pause = 0.0
+	_current_path.clear()
+	if stalker_body != null:
+		stalker_body.velocity = Vector3.ZERO
+	_play_anim("attack")
+	state = STATE_COOLDOWN
+	_state_timer = 3.5
+	stalker_state_changed.emit(state)
+	player_caught_by_stalker.emit()
 
 
 func _pick_next_investigate_sweep_node() -> bool:
@@ -770,9 +1034,9 @@ func _physics_process(delta: float) -> void:
 	if not active or stalker_node == null or not is_instance_valid(stalker_node):
 		return
 
-	_update_aura_light(delta)
 	if _jumpscare_active:
 		return
+	_update_aura_light(delta)
 
 	_repath_cd = maxf(0.0, _repath_cd - delta)
 	_wall_slide_timer = maxf(0.0, _wall_slide_timer - delta)
@@ -781,9 +1045,10 @@ func _physics_process(delta: float) -> void:
 	_update_ambient_vocals(delta)
 
 	if not NetRelay.room_code.is_empty() and not NetRelay.is_host:
-		_check_client_proximity_sfx(delta)
+		_update_remote_motion(delta)
 		return
 
+	_sample_exhaust(delta)
 	if not _grid_baked:
 		_bake_walkability_grid()
 		if _grid_baked and _goal_pos != Vector3.ZERO and not (state in [STATE_STUNNED, STATE_COOLDOWN, STATE_ECHOLOCATE]):
@@ -794,19 +1059,17 @@ func _physics_process(delta: float) -> void:
 
 	_auto_open_or_smash_doors(delta)
 
-	# 1. STUNNED by Sonic Strobe Flare
+	# 1. Flare recoil, power loss and recovery.
 	if state == STATE_STUNNED:
 		if stalker_body != null:
 			stalker_body.velocity = Vector3.ZERO
 		_stuck_timer = 0.0
 		_state_timer -= delta
-		_play_anim("idle")
-		stalker_node.rotate_y(sin(_state_timer * 11.0) * delta * 3.2)
+		_update_motion(delta, "stunned")
 		if _state_timer <= 0.0:
 			state = STATE_PATROL
 			_pick_next_patrol_target()
 			stalker_state_changed.emit(state)
-		_broadcast_stalker_net(delta, "idle")
 		return
 
 	# 2. COOLDOWN after catch
@@ -815,29 +1078,30 @@ func _physics_process(delta: float) -> void:
 			stalker_body.velocity = Vector3.ZERO
 		_stuck_timer = 0.0
 		_state_timer -= delta
-		_play_anim("idle")
+		var finishing_grab := _anim_key == "attack" and anim_player != null and anim_player.is_playing()
+		_update_motion(delta, "attack" if finishing_grab else "idle")
 		if _state_timer <= 0.0:
 			state = STATE_PATROL
 			_pick_next_patrol_target()
 			stalker_state_changed.emit(state)
-		_broadcast_stalker_net(delta, "idle")
 		return
 
-	# 3. ECHOLOCATE doorway sonar listening pause
+	# 3. Sonar burst and listening pause.
 	if state == STATE_ECHOLOCATE:
-		if stalker_body != null:
-			stalker_body.velocity = Vector3.ZERO
-		_stuck_timer = 0.0
-		_state_timer -= delta
-		_play_anim("idle")
-		stalker_node.rotate_y(sin(_state_timer * 4.5) * delta * 1.6)
-		_check_echolocation_detection()
-		if state == STATE_ECHOLOCATE and _state_timer <= 0.0:
-			state = STATE_PATROL
-			_pick_next_patrol_target()
-			stalker_state_changed.emit(state)
-		_broadcast_stalker_net(delta, "idle")
-		return
+		var echo_sensed: Dictionary = _sense_any_survivor()
+		if echo_sensed.is_empty():
+			if stalker_body != null:
+				stalker_body.velocity = Vector3.ZERO
+			_stuck_timer = 0.0
+			_state_timer -= delta
+			_update_motion(delta, "echolocate")
+			stalker_node.rotate_y(sin(_state_timer * 3.6) * delta * 1.2)
+			_check_echolocation_detection()
+			if state == STATE_ECHOLOCATE and _state_timer <= 0.0:
+				state = STATE_PATROL
+				_pick_next_patrol_target()
+				stalker_state_changed.emit(state)
+			return
 
 	# Periodic Echolocation trigger during Patrol when within medium range
 	if state == STATE_PATROL and _listen_pause_timer <= 0.0:
@@ -846,14 +1110,17 @@ func _physics_process(delta: float) -> void:
 			trigger_echolocation()
 			return
 
-	# 4. Direct survivor detection (LoS / Flashlight / Touch)
+	# 4. Direct survivor detection (LoS / Flashlight / Active Chase Lock)
 	var sensed_target: Dictionary = _sense_any_survivor()
+	_has_chase_visual_lock = not sensed_target.is_empty()
 	if not sensed_target.is_empty():
 		var tpos: Vector3 = sensed_target["pos"]
+		var target_locker_id := str(sensed_target.get("locker_id", ""))
 		_goal_pos = Vector3(tpos.x, 0.0, tpos.z)
 		_post_chase_sweeps_left = 0
 		_listen_pause_timer = 0.0
 		_alert_snap_timer = 0.0
+		_chase_post_arrival_pause = 0.0
 		_search_points.clear()
 		_search_pause_timer = 0.0
 		if state != STATE_CHASE:
@@ -864,39 +1131,45 @@ func _physics_process(delta: float) -> void:
 			_progress_timer = 0.0
 			_progress_anchor = stalker_node.global_position
 			_wall_slide_timer = 0.0
+			_using_direct_chase_path = false
 			_door_flicker_timer = 0.95
 			SynthAudio.play_3d("monster_roar", stalker_node.global_position + Vector3(0, 1.8, 0), 2.0)
 			stalker_state_changed.emit(state)
-		_state_timer = 5.0
-		var has_los := _has_line_of_sight(tpos + Vector3(0, 1.0, 0))
+		_state_timer = 5.5
+		var has_los := true if not target_locker_id.is_empty() else _has_line_of_sight(tpos + Vector3(0, 1.0, 0))
 		var has_clear := false
 		if has_los:
 			if _clear_body_cache_cd <= 0.0:
 				_clear_body_cache_res = _has_clear_body_path(_goal_pos)
-				_clear_body_cache_cd = 0.14
+				_clear_body_cache_cd = 0.10
 			has_clear = _clear_body_cache_res
 		if has_los and has_clear:
-			_current_path = [_goal_pos]
+			var direct_p: Array[Vector3] = [_goal_pos]
+			_current_path = direct_p
 			_last_planned_goal = _goal_pos
+			_using_direct_chase_path = true
 		else:
-			if _current_path.is_empty() or _repath_cd <= 0.0:
-				_repath_cd = 0.35
+			var goal_shifted := _goal_pos.distance_to(_last_planned_goal) > 1.15
+			if _using_direct_chase_path or _current_path.is_empty() or _repath_cd <= 0.0 or goal_shifted:
+				_repath_cd = 0.30
 				_last_planned_goal = _goal_pos
+				_using_direct_chase_path = false
 				_build_nav_path_to(_goal_pos)
 
-		if stalker_node.global_position.distance_to(_goal_pos) <= 1.42:
-			if stalker_body != null:
-				stalker_body.velocity = Vector3.ZERO
-			_play_anim("attack")
+		var catch_reach := 1.65 if not target_locker_id.is_empty() else 1.42
+		var dist_2d_goal := Vector2(stalker_node.global_position.x - _goal_pos.x, stalker_node.global_position.z - _goal_pos.z).length()
+		if dist_2d_goal <= catch_reach:
 			if sensed_target["is_local"]:
-				state = STATE_COOLDOWN
-				_state_timer = 3.5
-				player_caught_by_stalker.emit()
+				_trigger_local_catch(target_locker_id)
 				return
 			else:
+				if stalker_body != null:
+					stalker_body.velocity = Vector3.ZERO
+				_play_anim("attack")
 				NetRelay.send_game_event("stalker_caught_peer", {"target_id": sensed_target["peer_id"]})
 				state = STATE_COOLDOWN
 				_state_timer = 3.2
+				stalker_state_changed.emit(state)
 				return
 
 	# 5. State machine movement & locker inspection
@@ -909,8 +1182,8 @@ func _physics_process(delta: float) -> void:
 			if _listen_pause_timer > 0.0:
 				_listen_pause_timer -= delta
 				_listen_pause_phase += delta
-				cur_anim = "idle"
-				stalker_node.rotation.y = _listen_pause_yaw_base + sin(_listen_pause_phase * (TAU / 1.6)) * 0.55
+				cur_anim = "listen"
+				stalker_node.rotation.y = _listen_pause_yaw_base + sin(_listen_pause_phase * (TAU / 1.6)) * 0.50
 				if _listen_pause_timer <= 0.0:
 					_pick_next_patrol_target()
 					cur_anim = "walk"
@@ -919,7 +1192,7 @@ func _physics_process(delta: float) -> void:
 					_listen_pause_timer = 1.6
 					_listen_pause_phase = 0.0
 					_listen_pause_yaw_base = stalker_node.rotation.y
-					cur_anim = "idle"
+					cur_anim = "listen"
 					SynthAudio.play_3d("monster_click_idle", stalker_node.global_position + Vector3(0, 1.85, 0), -4.0, randf_range(0.88, 1.06))
 				else:
 					_pick_next_patrol_target()
@@ -930,11 +1203,10 @@ func _physics_process(delta: float) -> void:
 				if stalker_body != null:
 					stalker_body.velocity = Vector3.ZERO
 				stalker_node.rotation.y = lerp_angle(stalker_node.rotation.y, _alert_snap_yaw, clampf(delta * 26.0, 0.0, 1.0))
-				_play_anim("idle")
-				_broadcast_stalker_net(delta, "idle")
+				_update_motion(delta, "alert")
 				return
 			cur_spd = lerpf(investigate_speed, lerpf(investigate_speed, chase_speed, 0.55), _suspicion)
-			cur_anim = "walk"
+			cur_anim = "stalk"
 			if _current_path.is_empty():
 				var susp_lid := _find_nearby_occupied_locker(6.2)
 				if not susp_lid.is_empty():
@@ -942,36 +1214,36 @@ func _physics_process(delta: float) -> void:
 					return
 				if _search_pause_timer > 0.0:
 					_search_pause_timer -= delta
-					cur_anim = "idle"
+					cur_anim = "listen"
 					stalker_node.rotation.y += sin(_state_timer * 3.1) * delta * 1.5
 					if _search_pause_timer <= 0.0 and not _search_points.is_empty():
 						var next_sp: Vector3 = _search_points[0]
 						_search_points.remove_at(0)
 						_goal_pos = next_sp
 						_build_nav_path_to(next_sp)
-						cur_anim = "walk"
+						cur_anim = "stalk"
 				elif not _search_points_generated and _suspicion >= 0.35 and _post_chase_sweeps_left <= 0:
 					_search_points_generated = true
 					_search_points = _generate_search_points(_goal_pos, 3 if _suspicion >= 0.72 else 2)
 					if not _search_points.is_empty():
 						_search_pause_timer = 0.80
-						cur_anim = "idle"
+						cur_anim = "listen"
 						var sniff_clip := "monster_click_idle" if randf() < 0.5 else "monster_breath_rasp"
 						SynthAudio.play_3d(sniff_clip, stalker_node.global_position + Vector3(0, 1.82, 0), -2.5, randf_range(0.90, 1.08))
 				elif not _search_points.is_empty():
 					_search_pause_timer = 0.80
-					cur_anim = "idle"
+					cur_anim = "listen"
 					var sniff_clip2 := "monster_click_idle" if randf() < 0.5 else "monster_breath_rasp"
 					SynthAudio.play_3d(sniff_clip2, stalker_node.global_position + Vector3(0, 1.82, 0), -2.5, randf_range(0.90, 1.08))
 				else:
-					cur_anim = "idle"
+					cur_anim = "listen"
 					_state_timer -= delta
 					stalker_node.rotate_y(sin(_state_timer * 2.4) * delta * 1.4)
 					if _state_timer <= 0.0:
 						if _post_chase_sweeps_left > 0:
 							_post_chase_sweeps_left -= 1
 							if _pick_next_investigate_sweep_node():
-								cur_anim = "walk"
+								cur_anim = "stalk"
 							else:
 								_post_chase_sweeps_left = 0
 						if _state_timer <= 0.0 and _post_chase_sweeps_left <= 0:
@@ -986,37 +1258,34 @@ func _physics_process(delta: float) -> void:
 
 		STATE_INSPECT_LOCKER:
 			cur_spd = investigate_speed
+			cur_anim = "stalk"
 			if not lockers_ref.has(_inspect_locker_id):
 				state = STATE_PATROL
 				_pick_next_patrol_target()
 			else:
 				var lk: Dictionary = lockers_ref[_inspect_locker_id]
 				var stand_p: Vector3 = lk["exit_pos"]
-				var d_lk := stalker_node.global_position.distance_to(Vector3(stand_p.x, 0.0, stand_p.z))
-				if d_lk <= 1.15:
-					_current_path.clear()
-					cur_anim = "idle"
-					# Face directly into the locker vents!
+				var d_lk := Vector2(stalker_node.global_position.x - stand_p.x, stalker_node.global_position.z - stand_p.z).length()
+				if d_lk <= 1.35:
 					var lk_pos := (lk["node"] as Node3D).global_position
-					var to_lk := (lk_pos - stalker_node.global_position)
-					if Vector2(to_lk.x, to_lk.z).length() > 0.05:
-						stalker_node.rotation.y = lerp_angle(stalker_node.rotation.y, atan2(-to_lk.x, -to_lk.z), delta * 8.0)
+					var to_lk := lk_pos - stalker_node.global_position
+					# Finish the last stride to claw reach during the existing
+					# cooling grace period, without extending either timer.
+					var approaching := _state_timer > 2.24 and to_lk.length() > 1.84 and not _current_path.is_empty()
+					if not approaching:
+						_current_path.clear()
+						cur_anim = "inspect"
+						if Vector2(to_lk.x, to_lk.z).length() > 0.05:
+							stalker_node.rotation.y = lerp_angle(stalker_node.rotation.y, atan2(-to_lk.x, -to_lk.z), delta * 8.0)
 
 					_inspect_grace_timer = maxf(0.0, _inspect_grace_timer - delta)
 					_state_timer -= delta
 					if local_player != null and local_player.is_hiding_in_locker and local_player.current_locker_id == _inspect_locker_id:
 						var caught_in_locker := (_saw_player_enter_locker_id == _inspect_locker_id)
-						if _inspect_grace_timer <= 0.0 and not local_player.is_holding_breath:
+						if _inspect_grace_timer <= 0.0 and not local_player.cooling_off:
 							caught_in_locker = true
 						if caught_in_locker:
-							_saw_player_enter_locker_id = ""
-							_inspect_locker_id = ""
-							lk["occupied"] = false
-							local_player.exit_locker(stand_p)
-							_play_anim("attack")
-							state = STATE_COOLDOWN
-							_state_timer = 3.5
-							player_caught_by_stalker.emit()
+							_trigger_local_catch(_inspect_locker_id)
 							return
 
 					if _state_timer <= 0.0:
@@ -1024,29 +1293,50 @@ func _physics_process(delta: float) -> void:
 						state = STATE_PATROL
 						_pick_next_patrol_target()
 						stalker_state_changed.emit(state)
+				elif _current_path.is_empty():
+					_build_nav_path_to(Vector3(stand_p.x, 0.0, stand_p.z))
 
 		STATE_CHASE:
-			cur_spd = chase_speed
+			_chase_lurch_t += delta
+			# Almost-broken yet relentlessly surging hydraulic chase cadence (0.93x..1.07x around chase_speed)
+			var lurch_mult := 1.0 if SaveState.reduce_motion else (1.0 + 0.07 * sin(_chase_lurch_t * 5.2))
+			cur_spd = chase_speed * lurch_mult
 			cur_anim = "run"
-			_state_timer -= delta
+			if sensed_target.is_empty():
+				_state_timer -= delta
+
+			# Close-quarters catch guarantee during active chase (prevents bumping into player without catching!)
+			if local_player != null and is_instance_valid(local_player) and not local_player.is_dead and not local_player.is_downed and not local_player.is_caged and not local_player.is_hiding_in_locker:
+				var cq_d := Vector2(stalker_node.global_position.x - local_player.global_position.x, stalker_node.global_position.z - local_player.global_position.z).length()
+				if cq_d <= 1.28 and local_player.head != null and _has_line_of_sight(local_player.head.global_position):
+					_trigger_local_catch()
+					return
+
 			if not _saw_player_enter_locker_id.is_empty() and lockers_ref.has(_saw_player_enter_locker_id):
 				var lk2: Dictionary = lockers_ref[_saw_player_enter_locker_id]
 				var lk_pos2: Vector3 = lk2["exit_pos"]
-				if stalker_node.global_position.distance_to(Vector3(lk_pos2.x, 0, lk_pos2.z)) <= 1.75:
+				var d_lk2 := Vector2(stalker_node.global_position.x - lk_pos2.x, stalker_node.global_position.z - lk_pos2.z).length()
+				if d_lk2 <= 1.75:
+					var caught_lid := _saw_player_enter_locker_id
 					_saw_player_enter_locker_id = ""
 					if local_player != null and local_player.is_hiding_in_locker:
-						lk2["occupied"] = false
-						local_player.exit_locker(lk_pos2)
-						player_caught_by_stalker.emit()
+						_trigger_local_catch(caught_lid)
 						return
-			if _current_path.is_empty():
+			if sensed_target.is_empty() and _state_timer <= 0.0:
+				_enter_post_chase_search()
+				cur_anim = "idle"
+			elif _current_path.is_empty():
 				var susp := _find_nearby_occupied_locker(6.5)
 				if not susp.is_empty():
 					begin_locker_inspection(susp)
 					return
-				if sensed_target.is_empty() or _state_timer <= 0.0:
-					_enter_post_chase_search()
-					cur_anim = "idle"
+				if sensed_target.is_empty():
+					_chase_post_arrival_pause += delta
+					cur_anim = "listen"
+					stalker_node.rotate_y(sin(_chase_post_arrival_pause * 9.0) * delta * 2.2)
+					if _chase_post_arrival_pause >= 0.35 or _state_timer <= 0.0:
+						_enter_post_chase_search()
+						cur_anim = "idle"
 
 	while not _current_path.is_empty():
 		var head_wp: Vector3 = _current_path[0]
@@ -1056,7 +1346,9 @@ func _physics_process(delta: float) -> void:
 		else:
 			break
 
-	if not _current_path.is_empty() and cur_anim != "idle" and stalker_body != null:
+	var travel := 0.0
+	var turn := 0.0
+	if not _current_path.is_empty() and GAITS.has(cur_anim) and stalker_body != null:
 		var wp: Vector3 = _current_path[0]
 		var to_wp := Vector3(wp.x - stalker_node.global_position.x, 0.0, wp.z - stalker_node.global_position.z)
 		var d := to_wp.length()
@@ -1078,6 +1370,8 @@ func _physics_process(delta: float) -> void:
 		var vel_y := -0.1 if stalker_body.is_on_floor() else -6.0
 		stalker_body.velocity = Vector3(steered_dir.x * step_spd, vel_y, steered_dir.z * step_spd)
 		stalker_body.move_and_slide()
+		var displacement := stalker_body.get_position_delta()
+		travel = Vector2(displacement.x, displacement.z).length()
 		if stalker_body.global_position.y < -0.05 or stalker_body.global_position.y > 0.25:
 			stalker_body.global_position.y = 0.0
 
@@ -1123,12 +1417,7 @@ func _physics_process(delta: float) -> void:
 		var want_yaw := atan2(-steered_dir.x, -steered_dir.z)
 		stalker_node.rotation.y = lerp_angle(stalker_node.rotation.y, want_yaw, clampf(delta * 9.0, 0.0, 1.0))
 
-		_step_accum += cur_spd * delta
-		var step_len := 1.45 if state == STATE_CHASE else 1.75
-		if _step_accum >= step_len:
-			_step_accum = 0.0
-			SynthAudio.play_3d("monster_step", stalker_node.global_position, 0.5 if state == STATE_CHASE else -3.5, randf_range(0.92, 1.06))
-			_apply_step_tremor()
+		turn = angle_difference(stalker_node.rotation.y, want_yaw)
 
 		_stuck_timer += delta
 		if _stuck_timer >= 0.40:
@@ -1149,8 +1438,7 @@ func _physics_process(delta: float) -> void:
 		_progress_anchor = stalker_node.global_position
 		_wall_slide_timer = 0.0
 
-	_play_anim(cur_anim)
-	_broadcast_stalker_net(delta, cur_anim)
+	_update_motion(delta, cur_anim, travel, turn)
 
 
 func _handle_stuck_recovery() -> void:
@@ -1174,22 +1462,55 @@ func _handle_stuck_recovery() -> void:
 					_current_path.append(_goal_pos)
 				return
 	if _goal_pos != Vector3.ZERO and _stuck_rebuilds <= 4:
+		_using_direct_chase_path = false
 		_build_nav_path_to(_goal_pos)
 	else:
 		_stuck_rebuilds = 0
-		_pick_next_patrol_target()
+		if state == STATE_CHASE:
+			_enter_post_chase_search()
+		else:
+			_pick_next_patrol_target()
+
+
+# A short exhaust trail gives sonar an old search point, never a live target lock.
+var _exhaust: Array[Vector3] = []
+var _exhaust_timer := 0.0
+
+func _sample_exhaust(delta: float) -> void:
+	_exhaust_timer -= delta
+	if _exhaust_timer > 0.0:
+		return
+	_exhaust_timer = .25
+	# Eight samples for each of the four possible robots, including empty slots.
+	for robot in [local_player] + remote_players.values():
+		if is_instance_valid(robot) and not robot.cooling_off and not robot.is_dead and not robot.is_downed and not robot.is_caged:
+			_exhaust.append(robot.global_position)
+		else:
+			_exhaust.append(Vector3.INF)
+	for i in range(remote_players.size()+1, 4):
+		_exhaust.append(Vector3.INF)
+	while _exhaust.size() > 32:
+		_exhaust.pop_front()
 
 
 func _check_echolocation_detection() -> void:
+	for i in range(_exhaust.size()-1, -1, -1):
+		var trace := _exhaust[i]
+		if stalker_node.global_position.distance_squared_to(trace) < 16.0:
+			if is_instance_valid(local_player) and local_player.global_position.distance_squared_to(trace) < .5:
+				continue
+			_evaluate_hearing(trace, 7.0, "exhaust")
+			return
+
 	if local_player == null or local_player.is_dead or local_player.is_downed or local_player.is_caged:
 		return
 	var d := stalker_node.global_position.distance_to(local_player.global_position)
 	if d > 14.0 * hearing_multiplier:
 		return
 	var speed_2d := Vector2(local_player.velocity.x, local_player.velocity.z).length()
-	var moving_loudly := speed_2d > 0.55 and not local_player.is_crouching
-	var breathing_close := d < 7.0 and not local_player.is_holding_breath
-	if moving_loudly or breathing_close:
+	var moving_loudly := speed_2d > 0.55 and not local_player.is_crouching and not local_player.cooling_off
+	var fan_close := d < 7.0 and not local_player.cooling_off
+	if moving_loudly or fan_close:
 		if local_player.is_hiding_in_locker and not local_player.current_locker_id.is_empty():
 			begin_locker_inspection(local_player.current_locker_id)
 		else:
@@ -1206,12 +1527,16 @@ func _find_nearby_occupied_locker(max_dist: float) -> String:
 	return ""
 
 
-func _check_client_proximity_sfx(delta: float) -> void:
-	_step_accum += delta
-	if _step_accum >= 0.65 and not (state in [STATE_COOLDOWN, STATE_STUNNED, STATE_ECHOLOCATE]):
-		_step_accum = 0.0
-		SynthAudio.play_3d("monster_step", stalker_node.global_position, -4.0)
-		_apply_step_tremor()
+func _update_remote_motion(delta: float) -> void:
+	# Distribute the 12 Hz network updates across physics ticks. Use the same
+	# distance clock as the host so a stationary client never hears ghost steps.
+	var old := stalker_node.global_position
+	var weight := 1.0 - exp(-delta * 9.0)
+	stalker_node.global_position = old.lerp(_remote_pos, weight)
+	stalker_node.rotation.y = lerp_angle(stalker_node.rotation.y, _remote_yaw, weight)
+	var movement := stalker_node.global_position - old
+	var distance := minf(Vector2(movement.x, movement.z).length(), 6.5 * delta)
+	_update_motion(delta, _anim_key, distance, angle_difference(stalker_node.rotation.y, _remote_yaw))
 
 
 func _broadcast_stalker_net(delta: float, anim_key: String) -> void:
@@ -1224,6 +1549,7 @@ func _broadcast_stalker_net(delta: float, anim_key: String) -> void:
 		NetRelay.send_game_event("stalker_sync", {
 			"pos": [snappedf(p.x, 0.02), snappedf(p.y, 0.02), snappedf(p.z, 0.02)],
 			"yaw": snappedf(stalker_node.rotation.y, 0.02),
+			"ram": snappedf(_ram_time, 0.01),
 			"state": state,
 			"anim": anim_key
 		})
@@ -1235,13 +1561,20 @@ func _sense_any_survivor() -> Dictionary:
 
 	if local_player != null and not local_player.is_dead and not local_player.is_downed and not local_player.is_caged:
 		if _can_detect_local_player():
-			best_d = stalker_node.global_position.distance_to(local_player.global_position)
-			best = {"is_local": true, "pos": local_player.global_position, "peer_id": ""}
+			if local_player.is_hiding_in_locker and not _saw_player_enter_locker_id.is_empty() and lockers_ref.has(_saw_player_enter_locker_id):
+				var lk_exit: Vector3 = lockers_ref[_saw_player_enter_locker_id]["exit_pos"]
+				best_d = stalker_node.global_position.distance_to(lk_exit)
+				best = {"is_local": true, "pos": lk_exit, "peer_id": "", "locker_id": _saw_player_enter_locker_id}
+			else:
+				best_d = stalker_node.global_position.distance_to(local_player.global_position)
+				best = {"is_local": true, "pos": local_player.global_position, "peer_id": "", "locker_id": ""}
 
 	for pid in remote_players.keys():
 		var rp: RemoteListener = remote_players[pid]
-		if is_instance_valid(rp) and not rp.is_downed and not rp.is_caged and not rp.is_frozen and not rp.is_hiding:
+		if is_instance_valid(rp) and not rp.is_dead and not rp.is_downed and not rp.is_caged and not rp.is_frozen and not rp.is_hiding:
 			var d := stalker_node.global_position.distance_to(rp.global_position)
+			if rp.cooling_off and not rp.flashlight_on and state != STATE_CHASE:
+				continue
 			var detect_r := 9.5 if rp.flashlight_on else (2.4 if rp.is_crouching else 4.5)
 			if d <= detect_r and _has_line_of_sight(rp.global_position + Vector3(0, 1.1, 0)) and d < best_d:
 				best_d = d
@@ -1259,26 +1592,50 @@ func _can_detect_local_player() -> bool:
 
 	var p_pos := local_player.global_position
 	var speed_2d := Vector2(local_player.velocity.x, local_player.velocity.z).length()
-	var is_silent := local_player.is_crouching or speed_2d < 0.35
-	var beam_hidden := (not local_player.flashlight_on) or local_player.is_hiding_in_locker or local_player.is_under_desk
-	if local_player.is_holding_breath and is_silent and beam_hidden:
+	var d := stalker_node.global_position.distance_to(p_pos)
+
+	# During active CHASE: survivor must actually break LoS, hide out of sight, or stun with a flare.
+	# Crouching, stopping the fan, or flicking off the flashlight in plain sight cannot erase an active lock!
+	if state == STATE_CHASE:
+		if not _has_line_of_sight(local_player.head.global_position):
+			return false
+		if d <= 3.8:
+			return true
+		var fwd_c := -stalker_node.global_transform.basis.z
+		var to_pc := Vector3(p_pos.x - stalker_node.global_position.x, 0.0, p_pos.z - stalker_node.global_position.z)
+		var in_chase_cone := fwd_c.dot(to_pc.normalized()) > -0.15 if to_pc.length_squared() > 0.0001 else true
+		if not in_chase_cone:
+			return false
+		if local_player.flashlight_on and d <= 14.5:
+			return true
+		if local_player.is_under_desk:
+			return d <= 5.5
+		if (not local_player.is_crouching or speed_2d > 0.45) and d <= 10.0:
+			return true
+		if d <= 6.2:
+			return true
 		return false
 
-	var d := stalker_node.global_position.distance_to(p_pos)
+	# Outside active chase (PATROL / INVESTIGATE / ECHOLOCATE): True Blind-Stealth stays 100% sacred!
+	var beam_hidden := (not local_player.flashlight_on) or local_player.is_hiding_in_locker or local_player.is_under_desk
+	if local_player.cooling_off and beam_hidden:
+		return false
+
 	if not _has_line_of_sight(local_player.head.global_position):
 		return false
 
 	var fwd := -stalker_node.global_transform.basis.z
-	var to_p := (p_pos - stalker_node.global_position)
+	var to_p := Vector3(p_pos.x - stalker_node.global_position.x, 0.0, p_pos.z - stalker_node.global_position.z)
 	var in_front := fwd.dot(to_p.normalized()) > 0.20 if to_p.length_squared() > 0.0001 else true
 
-	if not local_player.is_crouching and not local_player.is_holding_breath and d <= 1.45:
+	if not local_player.is_crouching and not local_player.cooling_off and d <= 1.65:
 		return true
-	if d <= 0.55 and not local_player.is_crouching and not local_player.is_under_desk:
+	# Physical body-bump detection (monster 0.33m + player 0.34m = 0.67m min center distance)
+	if d <= 0.95 and not local_player.is_crouching and not local_player.is_under_desk:
 		return true
-	if local_player.flashlight_on and in_front and d <= 9.5:
+	if local_player.flashlight_on and in_front and d <= 10.5:
 		return true
-	if not local_player.is_crouching and speed_2d > 0.65 and in_front and d <= 5.2:
+	if not local_player.is_crouching and speed_2d > 0.65 and in_front and d <= 5.8:
 		return true
 	return false
 
@@ -1365,12 +1722,17 @@ func _find_doorway_funnel_bias(base_dir: Vector3, wp: Vector3) -> Dictionary:
 		var s_pos := (pos_2d - dp).dot(d_norm)
 		var s_wp := (wp_2d - dp).dot(d_norm)
 		var s_next := (next_2d - dp).dot(d_norm)
-		var crosses := (s_pos * s_wp <= 0.20) or (s_pos * s_next <= 0.20)
+		var crosses := (s_pos * s_wp < 0.0) or (s_pos * s_next < 0.0) or (absf(s_pos) <= 0.16 and (absf(s_wp) > 0.12 or absf(s_next) > 0.12))
 		if not crosses:
+			continue
+		var travel_vec := next_2d - pos_2d
+		if travel_vec.length_squared() < 0.01:
+			travel_vec = wp_2d - pos_2d
+		if travel_vec.length_squared() > 0.01 and absf(travel_vec.normalized().dot(d_norm)) < 0.22:
 			continue
 		var lat_pos := absf((pos_2d - dp).dot(d_dir))
 		var lat_wp := absf((wp_2d - dp).dot(d_dir))
-		if minf(lat_pos, lat_wp) > 1.75:
+		if minf(lat_pos, lat_wp) > 1.35:
 			continue
 		if dist < best_dist:
 			best_dist = dist
@@ -1417,7 +1779,7 @@ func _auto_open_or_smash_doors(_delta: float = 0.0) -> void:
 				d["is_open"] = true
 				_door_flicker_timer = 0.95
 				if state == STATE_CHASE:
-					# Frenzy Door Smash!
+					_ram_time = 0.36
 					d["target_angle"] = -1.68
 					d["angle"] = -1.25
 					SynthAudio.play_3d("door_smash", dp + Vector3(0, 1.2, 0), 3.0, randf_range(0.92, 1.05))
@@ -1425,7 +1787,7 @@ func _auto_open_or_smash_doors(_delta: float = 0.0) -> void:
 				else:
 					d["target_angle"] = -1.52
 					d["angle"] = minf(float(d.get("angle", 0.0)), -0.55)
-					SynthAudio.play_3d("door_creak", dp + Vector3(0, 1.2, 0), -2.0, 0.85)
+					SynthAudio.play_3d("door_creak", dp + Vector3(0, 1.2, 0), -7.0, 0.85)
 					if _door_snarl_cooldown <= 0.0:
 						SynthAudio.play_3d("monster_snarl", stalker_node.global_position + Vector3(0, 1.8, 0), -1.0, randf_range(0.88, 1.05))
 						_door_snarl_cooldown = 1.6
@@ -1657,7 +2019,10 @@ func _grid_line_walkable(a: Vector2i, b: Vector2i) -> bool:
 	var t_delta_x := 1.0 / float(adx) if adx > 0 else 1e9
 	var t_delta_z := 1.0 / float(adz) if adz > 0 else 1e9
 
-	while x != b.x or z != b.y:
+	var max_steps := adx + adz + 4
+	var steps := 0
+	while (x != b.x or z != b.y) and steps < max_steps:
+		steps += 1
 		if absf(t_max_x - t_max_z) < 0.0001:
 			if not _is_grid_cell_walkable(x + sx, z) or not _is_grid_cell_walkable(x, z + sz):
 				return false
@@ -1856,11 +2221,118 @@ func _build_nav_path_to(dest: Vector3) -> void:
 	_current_path.append(dest)
 
 
-func _play_anim(key: String) -> void:
-	if anim_player == null:
+func _reset_pose_offsets() -> void:
+	_ram_time = 0.0
+	_alert_offset = 0.0
+	if _model != null:
+		_model.rotation.y = 0.0
+		_model.position = Vector3.ZERO
+		_sample_position = stalker_node.global_position
+	if _pose != null:
+		_pose.bearing = 0.0
+		_pose.ram = 0.0
+
+
+func _face_sound(yaw: float) -> void:
+	# The hearing cone turns immediately. The lens, torso and loaded legs
+	# catch up in that order, independently of detection and navigation.
+	_alert_snap_yaw = yaw
+	_alert_offset = angle_difference(yaw, _model.global_rotation.y)
+	stalker_node.rotation.y = yaw
+	_model.rotation.y = _alert_offset
+	_play_anim("alert", true)
+
+
+func _play_anim(key: String, restart: bool = false) -> void:
+	if anim_player == null or (key == _anim_key and not restart):
 		return
-	var real_name: String = _anim_map.get(key, "")
-	if real_name.is_empty():
+	var clip: String = _anim_map.get(key, _anim_map.get("idle", ""))
+	if clip.is_empty():
 		return
-	if anim_player.current_animation != real_name:
-		anim_player.play(real_name, 0.18)
+	var phase := 0.86
+	if GAITS.has(_anim_key) and anim_player.is_playing():
+		phase = anim_player.current_animation_position / anim_player.current_animation_length
+	_planted_yaw = _model.global_rotation.y
+	if restart:
+		_pose_elapsed = 0.0
+		_pose_distance = 0.0
+	if restart and key == _anim_key:
+		anim_player.stop(true)
+	_anim_key = key
+	var blend := 0.07 if key in ["alert", "stunned", "attack", "echolocate"] else 0.14
+	anim_player.speed_scale = 1.0
+	anim_player.play(clip, blend)
+	if GAITS.has(key):
+		anim_player.seek(phase * anim_player.current_animation_length, true)
+
+
+var _sample_position := Vector3.ZERO
+var _pose_elapsed := 0.0
+var _pose_distance := 0.0
+
+func _update_motion(delta: float, key: String, travel: float = 0.0, turn: float = 0.0) -> void:
+	_broadcast_stalker_net(delta, key)
+	if anim_player == null or key.is_empty():
+		return
+	if key != _anim_key:
+		_pose_elapsed = 0.0
+		_pose_distance = 0.0
+	_pose_elapsed += delta
+	_pose_distance += travel
+	if key == _anim_key and _pose_elapsed + 0.000001 < 1.0 / 12.0 and anim_player.current_animation_position > 0.0:
+		# Hold the mesh between poses. The collision body keeps navigating at physics rate.
+		if stalker_node.global_position.distance_squared_to(_sample_position) < 1.0:
+			_model.global_position = _sample_position
+		return
+	_sample_position = stalker_node.global_position
+	_model.position = Vector3.ZERO
+	delta = _pose_elapsed
+	travel = _pose_distance
+	_pose_elapsed = 0.0
+	_pose_distance = 0.0
+	_play_anim(key)
+	if key in ["listen", "echolocate", "stunned"]:
+		# Preserve the AI's search sweep without spinning the planted feet.
+		_model.rotation.y = angle_difference(stalker_node.rotation.y, _planted_yaw)
+		turn = 0.0
+	elif key == "alert" and _alert_snap_timer > 0.0:
+		var elapsed := anim_player.current_animation_position + delta
+		_model.rotation.y = _alert_offset * (1.0 - smoothstep(0.07, 0.40, elapsed))
+		turn = -_model.rotation.y
+	else:
+		_model.rotation.y = lerp_angle(_model.rotation.y, 0.0, 1.0 - exp(-delta * 15.0))
+		turn -= _model.rotation.y
+	if _pose != null:
+		var limit := 1.16 if key == "alert" else 0.62
+		var response := 13.0 if SaveState.reduce_motion else (64.0 if key == "alert" else 32.0)
+		_pose.bearing = lerpf(_pose.bearing, clampf(turn, -limit, limit), 1.0 - exp(-delta * response))
+		_ram_time = maxf(0.0, _ram_time - delta) if key == "run" else 0.0
+		_pose.ram = sin(PI * _ram_time / 0.36)
+
+	if not GAITS.has(key):
+		if key == "inspect" and anim_player.is_playing():
+			var t := anim_player.current_animation_position
+			if t < 0.80 and t + delta >= 0.80:
+				var claw := stalker_node.to_global(Vector3(0.31, 1.26, -1.38))
+				SynthAudio.play_3d("locker_clang", claw, -9.0, 0.73)
+		anim_player.advance(delta)
+		return
+
+	var length := anim_player.current_animation_length
+	var before := anim_player.current_animation_position / length
+	var cycles := travel / float(GAITS[key])
+	anim_player.advance(cycles * length)
+	var after := anim_player.current_animation_position / length
+	if before < LEFT_CONTACT and after >= LEFT_CONTACT:
+		_boot_contact(false)
+	if after < before:
+		_boot_contact(true)
+
+
+func _boot_contact(heavy: bool) -> void:
+	var chasing := state == STATE_CHASE
+	var volume := (0.8 if heavy else -1.4) if chasing else (-1.5 if heavy else -5.5)
+	var pitch := randf_range(0.82, 0.92) if heavy else randf_range(1.02, 1.13)
+	var point := _pose.contact_position(heavy) if _pose != null else stalker_node.global_position
+	SynthAudio.play_3d("monster_step", point, volume, pitch)
+	_apply_step_tremor((1.25 if heavy else 0.78) if chasing else (1.35 if heavy else 0.55))

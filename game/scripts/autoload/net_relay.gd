@@ -11,7 +11,11 @@ signal host_migrated(new_host_id: String, new_host_name: String)
 signal relay_error(reason: String)
 signal connection_status_changed(status: String)
 
+const EmbeddedRelayScript := preload("res://scripts/autoload/embedded_relay.gd")
+
+var session_url := ""
 var ws: WebSocketPeer = null
+var embedded_relay: EmbeddedRelayScript = null
 var connected_to_relay: bool = false
 var room_code: String = ""
 var is_host: bool = true
@@ -27,7 +31,7 @@ var _connect_timeout: float = 0.0
 var _app_paused: bool = false
 
 
-static func normalize_relay_url(raw: String) -> String:
+static func normalize_relay_url(raw: String, default_scheme: String = "ws://") -> String:
 	var s := raw.strip_edges()
 	if s.is_empty():
 		return ""
@@ -37,7 +41,7 @@ static func normalize_relay_url(raw: String) -> String:
 	elif low.begins_with("http://"):
 		s = "ws://" + s.substr(7)
 	elif not (low.begins_with("ws://") or low.begins_with("wss://")):
-		s = "ws://" + s
+		s = default_scheme + s
 	var scheme_end := s.find("://")
 	if scheme_end < 0:
 		return ""
@@ -49,6 +53,25 @@ static func normalize_relay_url(raw: String) -> String:
 
 func _ready() -> void:
 	AcousticBus.voice_chunk_captured.connect(_on_local_voice_chunk)
+
+
+func _exit_tree() -> void:
+	stop_embedded_host()
+
+
+func start_embedded_host(advertise_lan: bool = true, bind_host: String = "0.0.0.0", preferred_port: int = 8787, allow_fallback_port: bool = true) -> Dictionary:
+	stop_embedded_host()
+	var srv: EmbeddedRelayScript = EmbeddedRelayScript.new()
+	var info: Dictionary = srv.start(bind_host, preferred_port, advertise_lan, allow_fallback_port)
+	if bool(info.get("ok", false)):
+		embedded_relay = srv
+	return info
+
+
+func stop_embedded_host() -> void:
+	if embedded_relay != null:
+		embedded_relay.stop()
+		embedded_relay = null
 
 
 func _notification(what: int) -> void:
@@ -67,6 +90,7 @@ func get_squad_size() -> int:
 
 
 func start_solo_mode() -> void:
+	session_url = ""
 	_pending_action.clear()
 	_was_in_room_before_drop = false
 	_connect_timeout = 0.0
@@ -80,6 +104,7 @@ func start_solo_mode() -> void:
 	if ws != null:
 		ws.close()
 		ws = null
+	stop_embedded_host()
 	_connected_url = ""
 	if connected_to_relay:
 		connected_to_relay = false
@@ -87,7 +112,7 @@ func start_solo_mode() -> void:
 
 
 func ensure_socket(url: String = "") -> void:
-	var raw_target := SaveState.relay_url if url.is_empty() else url
+	var raw_target := (SaveState.relay_url if session_url.is_empty() else session_url) if url.is_empty() else url
 	var target := normalize_relay_url(raw_target)
 	if target.is_empty():
 		connected_to_relay = false
@@ -181,18 +206,17 @@ func leave_room() -> void:
 	room_code = ""
 	is_host = true
 	peers.clear()
+	stop_embedded_host()
 	room_left.emit("manual")
 
 
-func copy_invite_to_clipboard() -> String:
+func copy_invite_to_clipboard(address: String = "") -> String:
 	if room_code.is_empty():
 		return ""
-	var text_ru := "Заходи в МЁРТВЫЙ ДЕЦИБЕЛ! Код нашей комнаты: %s" % room_code
-	var text_en := "Join my squad in DEAD DECIBEL! Room code: %s" % room_code
-	var msg := text_ru if Loc.current_lang == "ru" else text_en
+	var invitation := room_code if address.is_empty() else address + "#" + room_code
 	if DisplayServer.get_name() != "headless":
-		DisplayServer.clipboard_set(msg)
-	return room_code
+		DisplayServer.clipboard_set(invitation)
+	return invitation
 
 
 func broadcast_local_player_state(state: Dictionary) -> void:
@@ -217,7 +241,7 @@ func send_game_event(event_type: String, payload: Dictionary = {}) -> void:
 
 
 func _on_local_voice_chunk(pcm8: PackedByteArray, level: float) -> void:
-	if room_code.is_empty() or ws == null or ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
+	if _app_paused or peers.is_empty() or room_code.is_empty() or ws == null or ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return
 	_send_json({
 		"t": "voice",
@@ -241,6 +265,8 @@ func _try_flush_pending() -> void:
 func _process(delta: float) -> void:
 	if _app_paused:
 		return
+	if embedded_relay != null:
+		embedded_relay.poll(delta)
 	if ws == null:
 		if not _pending_action.is_empty():
 			# Retry queued create/join/list actions while socket is down (tunnel warm-up, LTE handoff)
@@ -286,7 +312,7 @@ func _process(delta: float) -> void:
 			_heartbeat_timer = 0.0
 			_send_json({"t": "ping", "player_id": SaveState.player_id})
 
-		while ws.get_available_packet_count() > 0:
+		while ws != null and ws.get_available_packet_count() > 0:
 			var raw := ws.get_packet().get_string_from_utf8()
 			var parsed: Variant = JSON.parse_string(raw)
 			if typeof(parsed) == TYPE_DICTIONARY:
@@ -385,11 +411,12 @@ func _handle_packet(msg: Dictionary) -> void:
 
 		"voice":
 			var pid := str(msg.get("player_id", ""))
-			if pid != "" and pid != SaveState.player_id:
+			if not _app_paused and not room_code.is_empty() and peers.has(pid) and pid != SaveState.player_id:
 				var b64 := str(msg.get("b64", ""))
-				if not b64.is_empty():
+				if b64.length() == ceili(AcousticBus.VOICE_PACKET_SAMPLES / 3.0) * 4:
 					var raw := Marshalls.base64_to_raw(b64)
-					peer_voice_received.emit(pid, raw, float(msg.get("lvl", 0.5)))
+					if raw.size() == AcousticBus.VOICE_PACKET_SAMPLES:
+						peer_voice_received.emit(pid, raw, clampf(float(msg.get("lvl", 0.5)), 0.0, 1.0))
 
 		"game_event":
 			var pid := str(msg.get("player_id", ""))

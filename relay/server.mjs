@@ -424,7 +424,7 @@ function attachRawWebSocket(socket, initialHead = null) {
   }
 }
 
-export function startRelayServer(port = PORT) {
+export function startRelayServer(port = PORT, host = "0.0.0.0") {
   const privacyPath = path.resolve(__dirname, "../game/privacy_policy.html");
 
   const server = http.createServer((req, res) => {
@@ -434,6 +434,7 @@ export function startRelayServer(port = PORT) {
         JSON.stringify({
           status: "ok",
           service: "dead-decibel-relay",
+          localOnly: host === "127.0.0.1",
           active_rooms: rooms.size,
         })
       );
@@ -477,15 +478,15 @@ export function startRelayServer(port = PORT) {
   });
 
   return new Promise((resolve) => {
-    server.listen(port, "0.0.0.0", () => {
+    server.listen(port, host, () => {
       const addr = server.address();
       const actualPort = typeof addr === "object" && addr ? addr.port : port;
-      console.log(`[DEAD DECIBEL RELAY] Listening on ws://0.0.0.0:${actualPort}`);
+      console.log(`[DEAD DECIBEL RELAY] Listening on ws://${host}:${actualPort}`);
       resolve({ server, port: actualPort, rooms });
     });
   });
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
-  startRelayServer(PORT);
+  startRelayServer(PORT, process.argv.includes("--local") ? "127.0.0.1" : "0.0.0.0");
 }

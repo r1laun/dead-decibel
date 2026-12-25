@@ -17,8 +17,15 @@ opencode.json
 ses_*.json
 new-session*.json
 
-# OS, logs, and Node dependencies
+# OS, logs, Python caches, and Node dependencies
 .DS_Store
 ._*
 *.log
+__pycache__/
+*.pyc
 node_modules/
+.wrangler/
+
+# Large rendered videos and social media edits
+*.mp4
+Эдиты/

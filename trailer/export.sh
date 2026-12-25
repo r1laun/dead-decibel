@@ -1,0 +1,2 @@
+set -eo pipefail
+python3 trailer/post.py | ffmpeg -nostdin -y -loglevel error -f rawvideo -pix_fmt rgb24 -s 1920x1080 -framerate 60 -i - -i /tmp/ddmovie/mix.wav -vf 'scale=out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=yuv420p' -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:v libx264 -preset veryfast -crf 16 -threads 6 -g 120 -c:a aac -b:a 256k -af volume=-5.3dB -metadata title="Dead Decibel | Stay Quiet — Co-op Horror Trailer" -movflags +faststart trailer/Dead-Decibel-Trailer.mp4

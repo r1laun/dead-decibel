@@ -393,15 +393,15 @@
 
       <h3>1. Microphone Access (<code>android.permission.RECORD_AUDIO</code>)</h3>
       <p>
-        <strong>DEAD DECIBEL</strong> requests microphone permission strictly for real-time gameplay features during active sessions:
+        <strong>DEAD DECIBEL</strong> requests microphone permission for the features below. Audio from the Settings meter stays on your device.
       </p>
       <ul>
         <li><strong>Acoustic Stealth Detection:</strong> The game measures real-time microphone volume (with automatic ambient noise-floor calibration) inside your device's volatile RAM so that loud speech or shouting alerts <em>Listener-07</em> in-world.</li>
-        <li><strong>Optional 3D Proximity Voice Radio (Co-op):</strong> When playing in an online co-op room with Microphone Mode set to <em>Auto</em> or <em>Push-to-Talk</em>, short 8 kHz mono audio chunks are streamed exclusively in real time over WebSocket to teammates currently inside your active match room.</li>
+        <li><strong>Optional 3D Proximity Voice Radio (Co-op):</strong> With <em>Auto</em> enabled or while you hold <em>Push-to-Talk</em>, your device sends 8 kHz mono audio over WebSocket to players in your room. The open lobby plays voices at a shared volume. During a match, playback volume depends on distance.</li>
       </ul>
 
       <div class="notice-box">
-        <strong>Zero Recording &amp; Zero Persistent Storage:</strong> Microphone audio is processed strictly in volatile RAM (0.25-second capture ring buffer). Audio is <strong>never written to device storage, never recorded or logged on any relay server, never used for voice profiling/AI training, and never shared with third parties</strong>. Volatile RAM buffers are wiped immediately when you leave a room, mute the microphone, or close the app.
+        <strong>Zero Recording &amp; Zero Persistent Storage:</strong> Microphone audio is processed strictly in volatile RAM. Audio is <strong>never written to device storage, never recorded or logged on any relay server, never used for voice profiling/AI training, and never shared with third parties</strong>. Volatile RAM buffers are wiped immediately when you leave a room, mute the microphone, or close the app.
       </div>
 
       <h3>2. Other Android Permissions</h3>
@@ -422,8 +422,8 @@
             <td>Optional WebSocket multiplayer connection (<code>ws://</code> / <code>wss://</code>) to the co-op relay address configured by the player to sync player positions, world objects, AI state, and live proximity audio.</td>
           </tr>
           <tr>
-            <td><code>android.permission.MODIFY_AUDIO_SETTINGS</code></td>
-            <td>Configures the local Godot audio capture bus (<code>MicCapture</code>) and playback levels cleanly alongside device audio hardware.</td>
+            <td><code>android.permission.CHANGE_WIFI_MULTICAST_STATE</code></td>
+            <td>Lets the game discover co-op rooms on the same Wi-Fi network.</td>
           </tr>
           <tr>
             <td><code>android.permission.VIBRATE</code></td>
@@ -465,15 +465,15 @@
 
       <h3>1. Доступ к микрофону (<code>android.permission.RECORD_AUDIO</code>)</h3>
       <p>
-        Игра запрашивает доступ к микрофону исключительно для игровых механик в реальном времени во время активной вылазки:
+        Игра запрашивает разрешение на доступ к микрофону для перечисленных ниже функций. При проверке микрофона в настройках звук остаётся на устройстве.
       </p>
       <ul>
         <li><strong>Акустический стелс:</strong> игра измеряет громкость микрофона в реальном времени (с автоматической калибровкой фонового шума комнаты) строго в оперативной памяти RAM, чтобы <em>Слухач-07</em> мог реагировать на громкую речь или крики игрока.</li>
-        <li><strong>Пространственная голосовая рация (кооператив):</strong> если в настройках выбран режим микрофона <em>Авто</em> или <em>Рация (Push-to-Talk)</em>, короткие моно-пакеты 8 кГц передаются в реальном времени по WebSocket только участникам вашей текущей игровой комнаты.</li>
+        <li><strong>Пространственная голосовая рация (кооператив):</strong> в режиме «Всегда» или при удержании кнопки рации игра передаёт голос по WebSocket участникам вашей комнаты в формате моно 8 кГц. В открытом лобби вас слышит вся команда, а в матче громкость зависит от расстояния.</li>
       </ul>
 
       <div class="notice-box">
-        <strong>Отсутствие записи и постоянного хранения:</strong> голосовые данные обрабатываются <strong>исключительно в оперативной памяти (RAM)</strong> (кольцевой буфер 0.25 с). Аудио <strong>никогда не записывается на накопитель устройства, не сохраняется и не логируется на серверах, не используется для обучения моделей и не передаётся третьим лицам</strong>. Буфер в RAM полностью очищается при выходе из комнаты, отключении микрофона или закрытии приложения.
+        <strong>Отсутствие записи и постоянного хранения:</strong> голосовые данные обрабатываются <strong>исключительно в оперативной памяти (RAM)</strong>. Аудио <strong>никогда не записывается на накопитель устройства, не сохраняется и не логируется на серверах, не используется для обучения моделей и не передаётся третьим лицам</strong>. Буфер в RAM полностью очищается при выходе из комнаты, отключении микрофона или закрытии приложения.
       </div>
 
       <h3>2. Остальные разрешения Android</h3>
@@ -494,8 +494,8 @@
             <td>Подключение по WebSocket (<code>ws://</code> / <code>wss://</code>) к выбранному игроком ретранслятору для синхронизации позиций, предметов, ИИ и живой рации в кооперативе.</td>
           </tr>
           <tr>
-            <td><code>android.permission.MODIFY_AUDIO_SETTINGS</code></td>
-            <td>Корректная настройка аудиошины захвата микрофона (<code>MicCapture</code>) и громкости на мобильных устройствах.</td>
+            <td><code>android.permission.CHANGE_WIFI_MULTICAST_STATE</code></td>
+            <td>Поиск комнат кооператива в той же сети Wi-Fi.</td>
           </tr>
           <tr>
             <td><code>android.permission.VIBRATE</code></td>

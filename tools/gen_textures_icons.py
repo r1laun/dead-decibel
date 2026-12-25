@@ -3,7 +3,7 @@ import os
 import bpy
 import numpy as np
 
-BASE_GAME = "/Users/nuralynuriden/Desktop/Хоррор игра/game"
+BASE_GAME = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "game"))
 TEX_DIR = os.path.join(BASE_GAME, "assets", "textures")
 ICON_DIR = os.path.join(BASE_GAME, "assets", "icons")
 
@@ -701,22 +701,16 @@ def build_icons() -> None:
     layer_sdf(c, ny, sd_circle(nx, ny, 0.22, -0.22, 0.055), COL_PAPER, outline=0.0)
     save_icon_ss("item_flare.png", c)
 
-    # 10. First-Aid Medkit (Аптечка)
+    # Reinforced repair case with wrench
     nx, ny, c = make_ss_canvas()
-    case = sd_box(nx, ny, 0.0, 0.08, 0.54, 0.40, r=0.07)
-    handle_out = sd_box(nx, ny, 0.0, -0.36, 0.22, 0.10, r=0.04)
-    handle_in = sd_box(nx, ny, 0.0, -0.34, 0.13, 0.05, r=0.02)
-    handle = np.maximum(handle_out, -handle_in)
-    clasp1 = sd_box(nx, ny, -0.32, -0.31, 0.065, 0.04, r=0.01)
-    clasp2 = sd_box(nx, ny, 0.32, -0.31, 0.065, 0.04, r=0.01)
-    cr_h = sd_box(nx, ny, 0.0, 0.08, 0.22, 0.072, r=0.015)
-    cr_v = sd_box(nx, ny, 0.0, 0.08, 0.072, 0.22, r=0.015)
-    cross = np.minimum(cr_h, cr_v)
-    add_drop_shadow(c, np.minimum(case, handle))
-    layer_sdf(c, ny, handle, COL_PAPER_DIM, outline=0.028)
-    layer_sdf(c, ny, case, COL_PAPER, outline=0.032)
-    layer_sdf(c, ny, np.minimum(clasp1, clasp2), COL_DARK_STEEL, outline=0.015)
-    layer_sdf(c, ny, cross, COL_SIGNAL, outline=0.018)
+    case = sd_box(nx,ny,0,.11,.69,.43,r=.08)
+    lid = sd_box(nx,ny,0,-.23,.70,.13,r=.04)
+    grip = np.maximum(sd_box(nx,ny,0,-.45,.32,.18,r=.05),-sd_box(nx,ny,0,-.42,.21,.105,r=.02))
+    clips = sd_box(np.abs(nx),ny,.46,-.12,.065,.13,r=.02)
+    wrench = np.minimum(sd_segment(nx,ny,-.26,.38,.17,.12)-.06,
+                        np.maximum(sd_circle(nx,ny,.17,.12,.15),-sd_segment(nx,ny,.18,.115,.36,0)+.074))
+    for shape,col in [(grip,COL_STEEL),(case,COL_DARK_STEEL),(lid,COL_SODIUM),(clips,COL_PAPER),(wrench,COL_SODIUM)]:
+        layer_sdf(c,ny,shape,col,outline=.018)
     save_icon_ss("item_medkit.png", c)
 
     # 11. Heavy Screwdriver (Отвёртка)
@@ -762,12 +756,12 @@ def build_icons() -> None:
     add_drop_shadow(c, np.minimum(torch, beams))
     layer_sdf(c, ny, torch, COL_PAPER, outline=0.030)
     layer_sdf(c, ny, sw, COL_SODIUM, outline=0.014)
-    layer_sdf(c, ny, beams, COL_SODIUM, outline=0.022, rim_boost=0.2)
+    layer_sdf(c, ny, beams, COL_COLD, outline=0.022, rim_boost=0.2)
     save_icon_ss("ui_flashlight.png", c)
 
     # 14. UI Crouch (Присесть)
     nx, ny, c = make_ss_canvas()
-    head_c = sd_circle(nx, ny, 0.14, -0.44, 0.15)
+    head_c = sd_box(nx, ny, .14, -.44, .185, .143, r=.055)
     back = sd_segment(nx, ny, 0.04, -0.20, -0.24, 0.16) - 0.088
     thigh = sd_segment(nx, ny, -0.24, 0.16, 0.20, 0.26) - 0.078
     shin = sd_segment(nx, ny, 0.20, 0.26, -0.06, 0.62) - 0.072
@@ -776,6 +770,9 @@ def build_icons() -> None:
     crouch = np.minimum(head_c, np.minimum(back, np.minimum(thigh, np.minimum(shin, np.minimum(boot, arm)))))
     add_drop_shadow(c, crouch)
     layer_sdf(c, ny, crouch, COL_PAPER, outline=0.032)
+    layer_sdf(c, ny, sd_box(nx,ny,.23,-.44,.096,.033,r=.012),COL_COLD,outline=.025)
+    down = sd_segment(np.abs(nx+.51),ny,.165,-.46,0,-.28)-.054
+    layer_sdf(c,ny,down,COL_SODIUM,outline=.018)
     save_icon_ss("ui_crouch.png", c)
 
     # 15. UI Drop Item (Бросить)
@@ -788,18 +785,19 @@ def build_icons() -> None:
     tray_r = sd_segment(nx, ny, 0.48, 0.60, 0.48, 0.38) - 0.062
     tray = np.minimum(tray_b, np.minimum(tray_l, tray_r))
     add_drop_shadow(c, np.minimum(arrow, tray))
-    layer_sdf(c, ny, tray, COL_PAPER_DIM, outline=0.028)
+    layer_sdf(c, ny, tray, COL_PAPER, outline=0.028)
     layer_sdf(c, ny, arrow, COL_SODIUM, outline=0.030)
     save_icon_ss("ui_drop.png", c)
 
     # 16. UI Sprint (Бег)
     nx, ny, c = make_ss_canvas()
-    head_r = sd_circle(nx, ny, 0.24, -0.48, 0.145)
+    head_r = sd_box(nx, ny, .24, -.48, .185, .143, r=.055)
     torso = sd_segment(nx, ny, 0.14, -0.28, -0.12, 0.12) - 0.084
-    leg1 = sd_segment(nx, ny, -0.12, 0.12, 0.34, 0.56) - 0.072
+    leg1 = sd_segment(nx, ny, -0.12, 0.12, 0.36, 0.28) - 0.081
     leg2 = sd_segment(nx, ny, -0.12, 0.12, -0.48, 0.44) - 0.072
     arm1 = sd_segment(nx, ny, 0.08, -0.20, 0.44, -0.04) - 0.060
     arm2 = sd_segment(nx, ny, 0.04, -0.16, -0.34, -0.26) - 0.060
+    leg1 = np.minimum(leg1,sd_segment(nx,ny,.36,.28,.23,.64)-.075)
     streak1 = sd_segment(nx, ny, -0.68, -0.14, -0.42, -0.14) - 0.032
     streak2 = sd_segment(nx, ny, -0.74, 0.06, -0.46, 0.06) - 0.032
     runner = np.minimum(head_r, np.minimum(torso, np.minimum(np.minimum(leg1, leg2), np.minimum(arm1, arm2))))
@@ -807,29 +805,20 @@ def build_icons() -> None:
     add_drop_shadow(c, np.minimum(runner, streaks))
     layer_sdf(c, ny, streaks, COL_SODIUM, outline=0.020)
     layer_sdf(c, ny, runner, COL_PAPER, outline=0.032)
+    layer_sdf(c, ny, sd_box(nx,ny,.33,-.48,.096,.033,r=.012),COL_COLD,outline=.025)
     save_icon_ss("ui_run.png", c)
 
-    # 17. UI Hold Breath (Задержка дыхания — anatomical lungs & bronchi)
+    # Five swept fan blades with a separate steel hub
     nx, ny, c = make_ss_canvas()
-    l_up = sd_ellipse(nx, ny, -0.24, -0.04, 0.19, 0.34, angle=0.22)
-    l_lw = sd_ellipse(nx, ny, -0.31, 0.20, 0.22, 0.26, angle=0.10)
-    lung_l = smin(l_up, l_lw, 0.08)
-    # Trim medial inner edge of left lung cleanly
-    lung_l = np.maximum(lung_l, nx + 0.08)
-
-    r_up = sd_ellipse(nx, ny, 0.24, -0.04, 0.19, 0.34, angle=-0.22)
-    r_lw = sd_ellipse(nx, ny, 0.31, 0.20, 0.22, 0.26, angle=-0.10)
-    lung_r = smin(r_up, r_lw, 0.08)
-    lung_r = np.maximum(lung_r, -nx + 0.08)
-
-    trachea = sd_segment(nx, ny, 0.0, -0.56, 0.0, -0.08) - 0.055
-    bron_l = sd_segment(nx, ny, 0.0, -0.10, -0.26, 0.10) - 0.042
-    bron_r = sd_segment(nx, ny, 0.0, -0.10, 0.26, 0.10) - 0.042
-    lungs = np.minimum(lung_l, lung_r)
-    airway = np.minimum(trachea, np.minimum(bron_l, bron_r))
-    add_drop_shadow(c, np.minimum(lungs, airway))
-    layer_sdf(c, ny, lungs, COL_COLD, outline=0.030)
-    layer_sdf(c, ny, airway, COL_PAPER, outline=0.018)
+    blades = np.ones_like(nx)
+    for angle in np.arange(5)*math.tau/5:
+        x = nx*math.cos(angle)+ny*math.sin(angle)
+        y = ny*math.cos(angle)-nx*math.sin(angle)
+        blade = np.maximum(sd_circle(x,y,.42,.03,.315), -sd_circle(x,y,.255,.285,.31))
+        blades = np.minimum(blades,blade)
+    layer_sdf(c,ny,blades,COL_COLD,outline=.025)
+    layer_sdf(c,ny,sd_circle(nx,ny,0,0,.185),COL_PAPER,outline=.04)
+    layer_sdf(c,ny,sd_circle(nx,ny,0,0,.072),COL_DARK_STEEL,outline=.01)
     save_icon_ss("ui_breath.png", c)
 
     # 18. UI Journal / Field Dossier (Полевое досье)
