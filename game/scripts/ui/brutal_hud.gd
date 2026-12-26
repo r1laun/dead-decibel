@@ -582,7 +582,11 @@ var _btn_to_menu: Button
 var _end_title_lbl: Label
 var _end_sub_lbl: Label
 var _btn_play_again: Button
+var _btn_end_share: Button
 var _btn_end_menu: Button
+var _match_peak_db: int = 18
+var _end_last_victory: bool = false
+var _end_last_elapsed: float = 0.0
 
 # Runtime state
 var _joy_touch_idx: int = -1
@@ -1280,6 +1284,7 @@ func _build_main_menu() -> void:
 
 	var quit_gap := Control.new()
 	quit_gap.custom_minimum_size = Vector2(0, 4)
+	quit_gap.visible = not OS.has_feature("web")
 	left_col.add_child(quit_gap)
 
 	_btn_nav_quit = Button.new()
@@ -1289,6 +1294,7 @@ func _build_main_menu() -> void:
 	_btn_nav_quit.set_meta("nav_tag", "05")
 	_style_nav_switch(_btn_nav_quit, false)
 	_btn_nav_quit.pressed.connect(_on_quit_pressed)
+	_btn_nav_quit.visible = not OS.has_feature("web")
 	left_col.add_child(_btn_nav_quit)
 
 	var flex_spacer := Control.new()
@@ -2367,7 +2373,7 @@ func close_safe_modal() -> void:
 	_modal_scrim.visible = _pause_modal.visible or _end_modal.visible
 	if player != null and _hud_root.visible and not _pause_modal.visible and not _end_modal.visible:
 		player.controls_enabled = true
-		if DisplayServer.get_name() != "headless" and OS.get_name() != "Android":
+		if DisplayServer.get_name() != "headless" and not _is_touch_device:
 			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 
@@ -2468,7 +2474,8 @@ func _build_pause_and_end_modals() -> void:
 		if DisplayServer.get_name() != "headless":
 			DisplayServer.clipboard_set(msg)
 		AndroidDevice.share_text(Loc.t("GAME_TITLE"), msg)
-		show_toast(Loc.t("TOAST_INVITE_SHARED") % NetRelay.room_code)
+		var toast_key := "TOAST_INVITE_CODE_ONLY" if OS.has_feature("web") else "TOAST_INVITE_SHARED"
+		show_toast(Loc.t(toast_key) % NetRelay.room_code)
 	)
 	pv.add_child(_btn_pause_invite)
 
@@ -2492,8 +2499,8 @@ func _build_pause_and_end_modals() -> void:
 
 	_end_modal = PanelContainer.new()
 	_end_modal.theme = _theme
-	_anchor_box(_end_modal, 0.5, 0.5, 0.5, 0.5, -250.0, -172.0, 250.0, 172.0)
-	_end_modal.custom_minimum_size = Vector2(500, 344)
+	_anchor_box(_end_modal, 0.5, 0.5, 0.5, 0.5, -260.0, -206.0, 260.0, 206.0)
+	_end_modal.custom_minimum_size = Vector2(520, 412)
 	_end_modal.add_theme_stylebox_override("panel", modal_style)
 	_attach_corner_ticks(_end_modal, COL_SODIUM, 12.0, 1.0)
 	_end_modal.visible = false
@@ -2533,6 +2540,19 @@ func _build_pause_and_end_modals() -> void:
 		restart_match_requested.emit()
 	)
 	ev.add_child(_btn_play_again)
+
+	_btn_end_share = Button.new()
+	_btn_end_share.custom_minimum_size = Vector2(0, 48)
+	_style_button(_btn_end_share, false, false)
+	_btn_end_share.add_theme_color_override("font_color", COL_PHOSPHOR)
+	_btn_end_share.pressed.connect(func():
+		var msg := AndroidDevice.build_result_share_message(_end_last_victory, _end_last_elapsed, _match_peak_db, Loc.current_lang)
+		if DisplayServer.get_name() != "headless":
+			DisplayServer.clipboard_set(msg)
+		var opened := AndroidDevice.share_text(Loc.t("GAME_TITLE"), msg)
+		show_toast(Loc.t("TOAST_RESULT_SHARED" if opened else "TOAST_RESULT_COPIED"))
+	)
+	ev.add_child(_btn_end_share)
 
 	_btn_end_menu = Button.new()
 	_btn_end_menu.custom_minimum_size = Vector2(0, 50)
@@ -2611,14 +2631,20 @@ func show_gameplay_hud() -> void:
 	_reset_chase_panic_fx()
 	_wakeup_timer = 0.0
 	_wakeup_overlay.visible = false
+	_match_peak_db = 18
 	_dossier_pinned = false
 	_dossier_peek_timer = 4.0
 	_dossier_card.visible = true
 	_style_button(_btn_dossier, false, false)
 	_btn_dossier.add_theme_font_size_override("font_size", 15)
 	_update_sector_label()
-	if DisplayServer.get_name() != "headless" and OS.get_name() != "Android":
+	if DisplayServer.get_name() != "headless" and not _is_touch_device:
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	if YandexSDK != null:
+		YandexSDK.gameplay_start()
+	if not _tut_active:
+		show_toast(Loc.t("START_GOAL_TOAST"))
+		_toast_timer = 6.5
 	refresh_inventory_bar()
 
 
@@ -2651,8 +2677,13 @@ func toggle_pause_modal(open: bool) -> void:
 		player.controls_enabled = not open
 	if open:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-	elif DisplayServer.get_name() != "headless" and OS.get_name() != "Android":
-		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		if YandexSDK != null:
+			YandexSDK.gameplay_stop()
+	else:
+		if DisplayServer.get_name() != "headless" and not _is_touch_device:
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		if YandexSDK != null:
+			YandexSDK.gameplay_start()
 
 
 func show_cage_curtain(visible_flag: bool) -> void:
@@ -2860,6 +2891,8 @@ func set_spectator_target(ally_name: String) -> void:
 func show_end_screen(victory: bool, elapsed_sec: float, squad_wiped: bool = false) -> void:
 	set_spectator_target("")
 	AcousticBus.set_context(AcousticBus.Context.IDLE)
+	if YandexSDK != null:
+		YandexSDK.gameplay_stop()
 	_end_modal.visible = true
 	_modal_scrim.visible = true
 	if _tut_card != null:
@@ -2867,6 +2900,11 @@ func show_end_screen(victory: bool, elapsed_sec: float, squad_wiped: bool = fals
 	if player != null:
 		player.controls_enabled = false
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	_end_last_victory = victory
+	_end_last_elapsed = elapsed_sec
+	var peak_str := Loc.t("END_PEAK_NOISE") % _match_peak_db
+	if _btn_end_share != null:
+		_btn_end_share.text = Loc.t("END_SHARE_BTN")
 	if victory:
 		var mins := int(elapsed_sec) / 60
 		var secs := int(elapsed_sec) % 60
@@ -2874,12 +2912,12 @@ func show_end_screen(victory: bool, elapsed_sec: float, squad_wiped: bool = fals
 		_end_title_lbl.text = Loc.t("VICTORY_TITLE")
 		_end_title_lbl.add_theme_color_override("font_color", COL_PHOSPHOR)
 		_set_corner_tick_color(_end_modal, COL_PHOSPHOR)
-		_end_sub_lbl.text = Loc.t("VICTORY_STATS") % t_str
+		_end_sub_lbl.text = "%s\n%s" % [Loc.t("VICTORY_STATS") % t_str, peak_str]
 	else:
 		_end_title_lbl.text = Loc.t("GAMEOVER_TITLE")
 		_end_title_lbl.add_theme_color_override("font_color", COL_SIGNAL)
 		_set_corner_tick_color(_end_modal, COL_SIGNAL)
-		_end_sub_lbl.text = Loc.t("GAMEOVER_SQUAD_SUB" if squad_wiped else "GAMEOVER_SUB")
+		_end_sub_lbl.text = "%s\n%s" % [Loc.t("GAMEOVER_SQUAD_SUB" if squad_wiped else "GAMEOVER_SUB"), peak_str]
 	_tween_pop_in(_end_modal, 0.96, 0.88, 0.22)
 
 
@@ -3169,6 +3207,10 @@ func update_runtime_hud(
 		return
 
 	var reduce_motion := _get_reduce_motion()
+	var live_noise := maxf(AcousticBus.current_noise_level, AcousticBus.mic_level)
+	var live_db := clampi(int(round(18.0 + live_noise * 80.0)), 18, 98)
+	if live_db > _match_peak_db:
+		_match_peak_db = live_db
 
 	if _toast_timer > 0.0:
 		_toast_timer -= delta

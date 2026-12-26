@@ -121,6 +121,8 @@ func _ready() -> void:
 	Loc.language_changed.connect(_on_language_changed)
 
 	enter_main_menu()
+	if YandexSDK != null:
+		YandexSDK.call_deferred("game_ready")
 
 
 func _clear_world() -> void:
@@ -158,6 +160,8 @@ func _clear_world() -> void:
 func enter_main_menu() -> void:
 	phase = Phase.MAIN_MENU
 	_jumpscare_active = false
+	if YandexSDK != null:
+		YandexSDK.gameplay_stop()
 	_clear_world()
 	player.controls_enabled = false
 	player.visible = false

@@ -1,5 +1,8 @@
 extends Node
 
+const LocExtra := preload("res://scripts/autoload/loc_extra.gd")
+const SUPPORTED_LANGS := ["en", "ru", "tr", "es", "pt"]
+
 signal language_changed(lang: String)
 
 var current_lang: String = "en"
@@ -649,6 +652,30 @@ const STRINGS: Dictionary = {
 	"TOAST_INVITE_SHARED": {
 		"ru": "Код %s и ссылка на игру готовы к отправке",
 		"en": "Code %s and Play Store link ready to share"
+	},
+	"TOAST_INVITE_CODE_ONLY": {
+		"ru": "Код комнаты %s скопирован",
+		"en": "Room code %s copied"
+	},
+	"START_GOAL_TOAST": {
+		"ru": "Цель: снимите 4 замка с северного шлюза. Слухач-07 слышит шаги, стекло и микрофон.",
+		"en": "Goal: clear 4 locks on the North Airlock. Listener-07 hears footsteps, glass, and your mic."
+	},
+	"END_SHARE_BTN": {
+		"ru": "Поделиться результатом",
+		"en": "Share result"
+	},
+	"END_PEAK_NOISE": {
+		"ru": "Пик шума: %d дБ",
+		"en": "Peak noise: %d dB"
+	},
+	"TOAST_RESULT_SHARED": {
+		"ru": "Результат готов к отправке",
+		"en": "Result ready to share"
+	},
+	"TOAST_RESULT_COPIED": {
+		"ru": "Результат скопирован в буфер",
+		"en": "Result copied to clipboard"
 	}
 }
 
@@ -658,16 +685,23 @@ func _ready() -> void:
 
 
 func set_language(lang: String) -> void:
-	if lang in ["ru", "en"]:
+	if lang in SUPPORTED_LANGS:
 		current_lang = lang
 		language_changed.emit(current_lang)
 
 
 func toggle_language() -> void:
-	set_language("en" if current_lang == "ru" else "ru")
+	var idx := SUPPORTED_LANGS.find(current_lang)
+	if idx < 0:
+		idx = 0
+	set_language(SUPPORTED_LANGS[(idx + 1) % SUPPORTED_LANGS.size()])
 
 
 func t(key: String) -> String:
+	if current_lang in LocExtra.TRANSLATIONS:
+		var extra: Dictionary = LocExtra.TRANSLATIONS[current_lang]
+		if extra.has(key):
+			return str(extra[key])
 	if STRINGS.has(key):
 		var entry: Dictionary = STRINGS[key]
 		if entry.has(current_lang):

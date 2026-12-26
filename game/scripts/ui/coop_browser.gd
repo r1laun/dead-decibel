@@ -166,7 +166,7 @@ func setup(owner_hud) -> void:
 	for i in 3:
 		var tab := button(bar, "", select.bind(i))
 		tab.size_flags_horizontal = SIZE_EXPAND_FILL
-		tab.visible = (i != LOCAL) or dev_local
+		tab.visible = (i == ONLINE) or (not OS.has_feature("web") and ((i != LOCAL) or dev_local))
 		tabs.append(tab)
 	bar.move_child(tabs[ONLINE], 0)
 	bar.move_child(tabs[WIFI], 1)
@@ -554,6 +554,8 @@ func share_invite() -> void:
 	var opened := AndroidDevice.share_text(tx("Пригласить в Dead Decibel", "Invite to Dead Decibel"), msg)
 	if opened:
 		hint.text = tx("Выберите мессенджер, чтобы отправить код и ссылку на игру.", "Pick an app to send the room code and Play Store link.")
+	elif OS.has_feature("web"):
+		hint.text = tx("Код комнаты скопирован. Отправьте другу.", "Room code copied. Send it to a friend.")
 	else:
 		hint.text = tx("Приглашение с кодом и ссылкой скопировано. Отправьте другу.", "Invite with code and Play Store link copied. Send it to a friend.")
 

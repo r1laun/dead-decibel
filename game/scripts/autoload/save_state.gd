@@ -144,35 +144,47 @@ func set_peer_volume(peer_id: String, volume: float) -> void:
 	peer_volume_changed.emit(peer_id)
 
 
+static func detect_default_language() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "en"
+	var code := OS.get_locale_language().strip_edges().to_lower().left(2)
+	if code in ["ru", "kk", "be", "uk", "uz", "ky", "tg"]:
+		return "ru"
+	if code in ["tr", "es", "pt"]:
+		return code
+	return "en"
+
+
 func load_profile() -> void:
+	var fallback_lang := detect_default_language()
 	if not FileAccess.file_exists(profile_path):
 		player_id = _generate_id()
-		language_override = "en"
-		Loc.set_language("en")
+		language_override = fallback_lang
+		Loc.set_language(fallback_lang)
 		return
 	var file := FileAccess.open(profile_path, FileAccess.READ)
 	if file == null:
 		player_id = _generate_id()
-		language_override = "en"
-		Loc.set_language("en")
+		language_override = fallback_lang
+		Loc.set_language(fallback_lang)
 		return
 	var parsed: Variant = JSON.parse_string(file.get_as_text())
 	if typeof(parsed) != TYPE_DICTIONARY:
 		player_id = _generate_id()
-		language_override = "en"
-		Loc.set_language("en")
+		language_override = fallback_lang
+		Loc.set_language(fallback_lang)
 		return
 	var d: Dictionary = parsed
 	player_id = str(d.get("player_id", _generate_id()))
 	callsign = str(d.get("callsign", "SURVIVOR"))
 	if callsign.strip_edges().is_empty():
 		callsign = "SURVIVOR"
-	language_override = str(d.get("language_override", "en"))
-	if language_override in ["ru", "en"]:
+	language_override = str(d.get("language_override", fallback_lang))
+	if language_override in Loc.SUPPORTED_LANGS:
 		Loc.set_language(language_override)
 	else:
-		language_override = "en"
-		Loc.set_language("en")
+		language_override = fallback_lang
+		Loc.set_language(fallback_lang)
 	difficulty = clampi(int(d.get("difficulty", DIFF_NORMAL)), 0, 2)
 	look_sensitivity = clampf(float(d.get("look_sensitivity", 1.0)), 0.25, 3.0)
 	master_volume = clampf(float(d.get("master_volume", 0.88)), 0.05, 1.2)

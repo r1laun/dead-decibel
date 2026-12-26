@@ -1491,6 +1491,31 @@ func _run_all_tests() -> void:
 	var rv2: bool = SaveState.record_match_finished(true, 55.0)
 	_assert(rv1 and (not rv2), "In-App Review triggers once immediately on first victory escape and never repeats")
 
+	# 17. v4.7.0 multilingual (TR/ES/PT), result share & end-screen peak dB checks
+	var ad_cls = preload("res://scripts/autoload/android_device.gd")
+	for extra_lang in ["tr", "es", "pt"]:
+		Loc.set_language(extra_lang)
+		var missing_keys := 0
+		var extra_em := false
+		for k in Loc.STRINGS.keys():
+			var val := Loc.t(k)
+			if val == k:
+				missing_keys += 1
+			if val.find("—") != -1:
+				extra_em = true
+		_assert(missing_keys == 0 and not extra_em, "Language '%s' covers all Loc.STRINGS keys with 0 em-dashes" % extra_lang)
+		var inv_l: String = ad_cls.build_invite_message("ab12", "", extra_lang)
+		_assert(inv_l.find("AB12") != -1 and inv_l.find("play.google.com") != -1, "Invite message localized for %s" % extra_lang)
+		var res_l: String = ad_cls.build_result_share_message(true, 125.0, 84, extra_lang)
+		_assert(res_l.find("02:05") != -1 and res_l.find("84") != -1, "Result share message localized for %s" % extra_lang)
+	Loc.set_language("en")
+	session.hud._match_peak_db = 91
+	session.hud.show_end_screen(true, 130.0, false)
+	_assert(session.hud._btn_end_share != null and session.hud._btn_end_share.visible, "End screen displays Share result button")
+	_assert(session.hud._end_sub_lbl.text.find("91 dB") != -1, "End screen displays peak noise dB readout")
+	session.hud._end_modal.visible = false
+	session.hud._modal_scrim.visible = false
+
 	Loc.set_language("en")
 	SaveState.difficulty = SaveState.DIFF_NORMAL
 	SaveState.callsign = "SURVIVOR"
