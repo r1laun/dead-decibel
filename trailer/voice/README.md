@@ -29,3 +29,16 @@ bash trailer/voice/shoot.sh full
 python3 trailer/voice/print_roles.py
 python3 trailer/voice/rehearse.py
 ```
+
+## Проба синтетических голосов в версии игры 4.8.0
+
+Две генерации Eleven v4 дали по два варианта для каждого персонажа. Аудио и пробы монтажа в `output/ElevenLabs` предназначены для прослушивания. Для коммерческого использования эти дубли с тарифа Free не подходят. Подробности в [справке ElevenLabs](https://elevenlabs.io/docs/help-center/legal/can-i-publish-the-content-i-generate-on-the-platform).
+
+Дальнейшая сборка выполняется локально и не расходует кредиты. Исходники берутся из `output/ElevenLabs/takes`. После смены дублей заново выставите точки резки в `eleven_mix.py` и проверьте субтитры в `eleven_preview.py`. Дополнительно нужен OpenCV. Для этой сборки используйте отдельный каталог кадров. В режиме `dub` игра считывает 48 кГц моно PCM из файлов в этом каталоге и передаёт блоки по 1600 отсчётов в AcousticBus. Системный микрофон выключен. Настоящее сетевое соединение с другим игроком не создаётся.
+
+```sh
+export DD_FRAMES="/tmp/dd-voice-$UID"
+python3 trailer/voice/eleven_mix.py
+bash trailer/voice/shoot.sh full dub
+python3 trailer/voice/eleven_preview.py
+```

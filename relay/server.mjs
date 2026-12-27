@@ -253,7 +253,7 @@ export function handleClientPacket(connState, msg, sendFn) {
     }
 
     case "voice": {
-      // Transit-only RAM voice relay (8kHz 8-bit mono base64). Never stored to disk.
+      // Transit-only RAM voice relay (8/16 kHz 8-bit mono base64). Never stored to disk.
       if (!connState.roomCode) return;
       const room = rooms.get(connState.roomCode);
       if (!room) return;

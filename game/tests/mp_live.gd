@@ -24,6 +24,15 @@ func _assert(cond: bool, msg: String) -> void:
 		print("[FAIL] ", msg)
 
 
+func _enter_tree() -> void:
+	SaveState.profile_path = "user://mp_%d.json" % OS.get_process_id()
+
+
+func _exit_tree() -> void:
+	if FileAccess.file_exists(SaveState.profile_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SaveState.profile_path))
+
+
 func _ready() -> void:
 	_role = OS.get_environment("MP_ROLE")
 	_handshake = OS.get_environment("MP_HANDSHAKE")
@@ -55,7 +64,7 @@ func _run() -> void:
 	NetRelay.remote_event_received.connect(_on_remote_event)
 	NetRelay.peer_voice_received.connect(func(pid: String, pcm: PackedByteArray, level: float):
 		var avatar := _session.remote_listeners.get(pid) as RemoteListener
-		if pid != SaveState.player_id and pcm.size() == 640 and pcm[4] > 128 and level > 0.42:
+		if pid != SaveState.player_id and pcm.size() == AcousticBus.WIDE_PACKET_SAMPLES and pcm[4] > 128 and level > 0.42:
 			_heard_voice = avatar != null and avatar._voice_player.playing and not avatar._voice_timeout.is_stopped()
 	)
 	if _role == "host":
@@ -74,6 +83,7 @@ func _on_remote_event(from_id: String, ev: String, data: Dictionary) -> void:
 
 
 func _send_test_voice() -> void:
+	_assert(await _wait_for(func(): return AcousticBus._wide_voice_enabled()), "All peers negotiated 16 kHz voice")
 	# Headless only. Exercise the normal encoder, signal, WebSocket and 3D receiver.
 	if DisplayServer.get_name() != "headless":
 		return
@@ -110,7 +120,7 @@ func _host_flow() -> void:
 	_assert(ok, "Friend joined the room over WebSocket")
 	ok = await _wait_for(func(): return _acks.has("snapshot"))
 	_assert(ok, "Late-join friend received & applied live match snapshot")
-	_send_test_voice()
+	await _send_test_voice()
 	_assert(await _wait_for(func(): return _heard_voice), "Host received guest speech in the 3D player")
 	await _frames(40)
 
@@ -130,7 +140,15 @@ func _host_flow() -> void:
 
 	ok = await _wait_for(func(): return _session.planks_removed)
 	_assert(ok, "Friend's crowbar lock clear replicated to host")
+	_session.player.add_item_to_inventory("fuse")
+	_session._generator_pad = true
+	_session._on_safe_code_submitted(_session._power_riddle()[1])
+	_assert(_session._fuse_operator == SaveState.player_id and not _session.power_restored, "Circuit puzzle starts a two-player relay")
+	_session._interact_exit_gate("")
+	_assert(not _session.power_restored, "Operator cannot confirm both ends with a teammate online")
+	_assert(await _wait_for(func(): return _session.power_restored), "Guest confirmed the circuit at the airlock")
 	_session._trigger_victory(true)
+	_assert(await _wait_for(func(): return _session.hud._end_modal.visible, 2400), "Host sees escape results")
 	ok = await _wait_for(func(): return _acks.has("victory"))
 	_assert(ok, "Friend reached shared evacuation victory screen")
 
@@ -156,7 +174,7 @@ func _client_flow() -> void:
 			ward_open = bool(d["is_open"])
 	_assert(ward_open, "Snapshot replicated host's open door")
 	NetRelay.send_game_event("mp_ack", {"step": "snapshot"})
-	_send_test_voice()
+	await _send_test_voice()
 	_assert(await _wait_for(func(): return _heard_voice), "Guest received host speech in the 3D player")
 
 	_session._toggle_door("door_canteen", true)
@@ -173,7 +191,11 @@ func _client_flow() -> void:
 	_session.player.add_item_to_inventory("crowbar")
 	_session._interact_exit_gate("crowbar")
 	_assert(_session.planks_removed, "Client pried exit planks locally & broadcast")
+	_assert(await _wait_for(func(): return not _session._fuse_operator.is_empty()), "Guest received the relay objective")
+	_session._interact_exit_gate("")
+	_assert(_session.power_restored, "A different player may complete the relay")
 	ok = await _wait_for(func(): return _session.phase == GameSession.Phase.ENDED)
 	_assert(ok, "Host victory ended client match together")
+	_assert(await _wait_for(func(): return _session.hud._end_modal.visible, 2400), "Guest sees escape results")
 	NetRelay.send_game_event("mp_ack", {"step": "victory"})
 	await _frames(10)

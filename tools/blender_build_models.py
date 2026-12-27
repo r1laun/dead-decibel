@@ -643,17 +643,50 @@ def build_containers_and_puzzles() -> None:
 # ===========================================================================
 # 8. PICKUP & HANDHELD 3D TOOLS + ATMOSPHERIC PROPS
 # ===========================================================================
-def build_items_and_props() -> None:
-    # 1. Crowbar
+def build_crowbar() -> None:
     reset_scene()
-    m_red = make_pbr_mat("CrowRed", "rusted_metal.png", "", base_col=(0.88, 0.18, 0.16, 1.0), roughness=0.45, metallic=0.65)
-    m_stl = make_pbr_mat("CrowSteel", "rusted_metal.png", "", base_col=(0.78, 0.82, 0.86, 1.0), roughness=0.38, metallic=0.88)
-    r = make_empty("CrowbarRoot")
-    add_cyl_obj("Shaft", 0.018, 0.018, 0.56, 8, offset=(0, 0, 0.03), rot_mesh=(0, 1.57, 0), mat=m_red, parent=r)
-    add_box_obj("CurvedHook", (0.14, 0.036, 0.11), (0.31, 0, 0.07), m_stl, rot=(0, -0.55, 0), parent=r, bevel=0.008)
-    add_box_obj("PryChisel", (0.11, 0.042, 0.016), (-0.31, 0, 0.02), m_stl, rot=(0, 0.22, 0), parent=r, bevel=0.004)
+    root = make_empty("CrowbarRoot")
+    paint = make_pbr_mat("OxideRed", "", "", base_col=(0.62, 0.024, 0.009, 1), roughness=0.42, metallic=0.25)
+    steel = make_pbr_mat("GroundSteel", "", "", base_col=(0.56, 0.60, 0.64, 1), roughness=0.32, metallic=0.56)
+
+    # Sweep a chamfered steel section along the bend. Each ring specifies
+    # centre, tangent angle, half-width and half-thickness in metres.
+    def forge(name, rings, mat):
+        verts, faces = [], []
+        for x, y, z, angle, width, depth in rings:
+            a = math.radians(angle)
+            for u, v in [(1,.42),(.42,1),(-.42,1),(-1,.42),(-1,-.42),(-.42,-1),(.42,-1),(1,-.42)]:
+                verts.append((x-math.sin(a)*depth*v, y+width*u, z+math.cos(a)*depth*v))
+        n = len(verts)
+        for i in range(0, n-8, 8):
+            for j in range(8):
+                k = (j+1)%8
+                faces.append((i+j,i+k,i+k+8,i+j+8))
+        faces.extend([tuple(reversed(range(8))),tuple(range(n-8,n))])
+        mesh = bpy.data.meshes.new(name)
+        mesh.from_pydata(verts, [], faces)
+        mesh.materials.append(mat)
+        obj = bpy.data.objects.new(name, mesh)
+        bpy.context.collection.objects.link(obj)
+        obj.parent = root
+
+    shaft = [(-.277,0,.026,0,.016,.016),(.266,0,.026,0,.016,.016)]
+    forge("Shaft", shaft, paint)
+    forge("PryChisel", [(-.375,0,.003,13,.024,.002),(-.34,0,.011,14,.022,.009),shaft[0]], steel)
+    bend = [shaft[1]]
+    for deg in range(10, 151, 10):
+        a = math.radians(deg)
+        bend.append((.266+.059*math.sin(a),0,.085-.059*math.cos(a),deg,.016+.005*deg/150,.016-.006*deg/150))
+    forge("CurvedHook", bend, steel)
+    for side in (-1,1):
+        forge("SplitClaw", [(.2955,side*.0105,.1361,150,.0105,.010),
+                            (.272,side*.011,.147,162,.010,.007),
+                            (.239,side*.015,.154,172,.008,.002)], steel)
     export_glb("item_crowbar.glb")
 
+
+def build_items_and_props() -> None:
+    build_crowbar()
     # 2. Wire Cutters
     reset_scene()
     m_yel = make_pbr_mat("GripYel", "", "", base_col=(0.95, 0.68, 0.12, 1.0), roughness=0.62)

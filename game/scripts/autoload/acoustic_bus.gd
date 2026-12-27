@@ -1,7 +1,7 @@
 extends Node
 
 signal noise_emitted(world_pos: Vector3, radius: float, source_tag: String)
-signal voice_chunk_captured(pcm8_8khz: PackedByteArray, level: float)
+signal voice_chunk_captured(pcm8: PackedByteArray, level: float)
 signal mic_state_changed
 
 enum Context { IDLE, TEST, LOBBY, MATCH }
@@ -11,6 +11,8 @@ enum InputDriver { NONE, ANDROID, GODOT }
 const AndroidDevice := preload("res://scripts/autoload/android_device.gd")
 const VOICE_SAMPLE_RATE := 8000
 const VOICE_PACKET_SAMPLES := 640 # 80 ms, compatible with existing rooms
+const WIDE_PACKET_SAMPLES := 1280 # same duration, 16 kHz
+var _packet_size := VOICE_PACKET_SAMPLES
 const MIC_POLL_INTERVAL := 0.025
 const VOICE_ALERT_LEVEL := 0.42
 
@@ -45,6 +47,9 @@ var _empty_time := 0.0
 var _silent_time := 0.0
 var _tried_silent_fallback := false
 var _mic_poll_accum := 0.0
+var _speaker_peak := 0.0
+var _output_check := 0.0
+var _has_headset := false
 var _noise_floor := 0.0015
 var _voice_alert_cd := 0.0
 var _voice_hold_timer := 0.0
@@ -197,6 +202,8 @@ func _stop_mic_stream() -> void:
 	_silent_time = 0.0
 	_mic_poll_accum = 0.0
 	mic_level = 0.0
+	_speaker_peak = 0.0
+	_output_check = 0.0
 	_noise_floor = 0.0015
 	_voice_hold_timer = 0.0
 	_reset_packet()
@@ -297,7 +304,15 @@ func _consume_samples(samples: PackedFloat32Array, rate: int) -> void:
 	var rms := raw_rms * SaveState.mic_sensitivity
 	# Learn quiet background only. Talking immediately after enabling the mic
 	# must not calibrate the player's voice away.
-	var threshold := maxf(0.0025, _noise_floor * 2.0)
+	var threshold := maxf(0.0035, _noise_floor * 2.2)
+	# Speaker leakage follows the output envelope with a short acoustic delay.
+	if _mode == SaveState.MIC_AUTO and _android_plugin != null:
+		_output_check -= dt
+		if _output_check <= 0.0:
+			_output_check = 1.0
+			_has_headset = _android_plugin.has_method("hasHeadphones") and _android_plugin.call("hasHeadphones")
+		var peak := maxf(AudioServer.get_bus_peak_volume_left_db(0, 0), AudioServer.get_bus_peak_volume_right_db(0, 0))
+		threshold = _speaker_threshold(threshold, db_to_linear(peak), dt)
 	if rms < threshold:
 		_noise_floor = lerpf(_noise_floor, clampf(rms, 0.0006, 0.003), minf(1.0, dt * 1.5))
 	var speech := rms >= threshold
@@ -322,20 +337,42 @@ func _consume_samples(samples: PackedFloat32Array, rate: int) -> void:
 	_encode_frames(samples, rate)
 
 
+func _speaker_threshold(base: float, peak: float, dt: float) -> float:
+	_speaker_peak = maxf(peak, _speaker_peak * exp(-dt * 6.0))
+	if _has_headset:
+		return base
+	return base + minf(0.018, _speaker_peak * 0.045)
+
+
+func _wide_voice_enabled() -> bool:
+	if NetRelay.peers.is_empty():
+		return false
+	for peer in NetRelay.peers.values():
+		if not peer.get("voice16", false):
+			return false
+	return true
+
+
 func _encode_frames(samples: PackedFloat32Array, rate: int) -> void:
+	# Upgrade only after every peer advertises support. Packet duration stays fixed.
+	var size := WIDE_PACKET_SAMPLES if rate >= 16000 and _wide_voice_enabled() else VOICE_PACKET_SAMPLES
+	if _packet_size != size:
+		_flush_voice_tail()
+		_packet_size = size
+	var output_rate := 16000 if size == WIDE_PACKET_SAMPLES else VOICE_SAMPLE_RATE
 	# Preserve fractional samples across polls (especially 44100 -> 8000).
-	var gain := 8.0 * SaveState.mic_sensitivity
+	var gain := 6.0 * SaveState.mic_sensitivity
 	for s in samples:
 		_sample_sum += s
 		_sample_count += 1
-		_sample_phase += VOICE_SAMPLE_RATE
+		_sample_phase += output_rate
 		if _sample_phase >= rate:
 			_sample_phase -= rate
 			var limited := tanh(gain * _sample_sum / _sample_count)
 			_net_chunk_buf.append(128 + roundi(limited * 127.0))
 			_sample_count = 0
 			_sample_sum = 0.0
-			if _net_chunk_buf.size() == VOICE_PACKET_SAMPLES:
+			if _net_chunk_buf.size() == _packet_size:
 				voice_chunk_captured.emit(_net_chunk_buf, mic_level)
 				_net_chunk_buf = PackedByteArray()
 
@@ -345,7 +382,7 @@ func _flush_voice_tail() -> void:
 		if _sample_count:
 			_reset_packet()
 		return
-	while _net_chunk_buf.size() < VOICE_PACKET_SAMPLES:
+	while _net_chunk_buf.size() < _packet_size:
 		_net_chunk_buf.append(128)
 	voice_chunk_captured.emit(_net_chunk_buf, mic_level)
 	_reset_packet()

@@ -13,6 +13,8 @@ var monster_director: MonsterDirector
 var hud: BrutalHud
 
 # Menu Diorama refs
+const Briefing = preload("res://scripts/world/briefing_room.gd")
+var _briefing: Briefing
 var _menu_cam: Camera3D = null
 var _menu_stalker: Node3D = null
 var _menu_time := 0.0
@@ -29,6 +31,9 @@ var current_difficulty: int = SaveState.DIFF_NORMAL
 var match_elapsed_sec: float = 0.0
 
 var safe_code: String = "4829"
+var _generator_pad := false
+var _fuse_operator := ""
+var _note_read := false
 var safe_opened: bool = false
 var planks_removed: bool = false
 var cable_cut: bool = false
@@ -49,6 +54,9 @@ var _cabinets: Dictionary = {}
 var _flicker_lights: Array[Dictionary] = []
 var _fan_blades: Array[Node3D] = []
 var _world_pickups: Dictionary = {}
+# A disconnected carrier returns unique equipment to its last pickup point.
+const UNIQUE_TOOLS := ["crowbar","cutters","key","fuse"]
+var _carriers := {}
 var _flying_items: Array[Dictionary] = []
 var _active_flares: Array[Dictionary] = []
 var _next_pickup_seq: int = 1
@@ -125,13 +133,19 @@ func _ready() -> void:
 		YandexSDK.call_deferred("game_ready")
 
 
+func _exit_tree() -> void:
+	SynthAudio.stop_loops()
+
+
 func _clear_world() -> void:
+	_clear_finale()
 	monster_director.clear_stalker()
 	for ch in world_container.get_children():
 		ch.queue_free()
 	for ch in dynamic_root.get_children():
 		ch.queue_free()
 	_world_pickups.clear()
+	_carriers.clear()
 	_flying_items.clear()
 	_active_flares.clear()
 	_doors.clear()
@@ -175,6 +189,8 @@ func enter_main_menu() -> void:
 
 	var dio := FloorGenerator.build_menu_diorama(world_container)
 	_menu_cam = dio["camera"] as Camera3D
+	_briefing = Briefing.new()
+	dio["root"].add_child(_briefing)
 	_menu_stalker = dio["stalker"] as Node3D
 	_menu_rim = dio["rim"]
 	_menu_anim = AssetLibrary.find_animation_player(_menu_stalker)
@@ -200,7 +216,10 @@ func _menu_signal(stage: int) -> void:
 	_menu_reaction = 2.1
 	var clip: String = ["Listen", "Echolocate", "Alert"][stage - 1]
 	var sound: String = ["monster_click_idle", "echolocate_click", "monster_breath_rasp"][stage - 1]
-	SynthAudio.play_2d(sound, -5.0, 0.92)
+	if stage == 3:
+		SynthAudio.stalker_voice()
+	else:
+		SynthAudio.play_2d(sound, -5.0, 0.92)
 	_menu_anim.play(clip, 0.16)
 
 
@@ -223,6 +242,8 @@ func _update_menu(delta: float) -> void:
 		_menu_cam.fov = 42.0 - 5.0 * approach
 	else:
 		_menu_cam.fov = 42.0
+	var browser := hud._card_coop
+	_briefing.update_view(_menu_cam, delta, browser.is_visible_in_tree() and not NetRelay.room_code.is_empty(), browser._speaking_until, rm)
 	var turn := _menu_pointer.x * 0.64 - 0.17
 	if _menu_stage == 0:
 		turn -= response * 0.32
@@ -279,6 +300,9 @@ func start_match(seed_val: int, difficulty: int) -> void:
 	current_difficulty = difficulty
 	match_elapsed_sec = 0.0
 
+	_generator_pad = false
+	_fuse_operator = ""
+	_note_read = false
 	safe_opened = false
 	planks_removed = false
 	cable_cut = false
@@ -355,6 +379,7 @@ func start_match(seed_val: int, difficulty: int) -> void:
 		_doors,
 		_vents
 	)
+	hud.relay_pending = false
 	hud.show_gameplay_hud()
 	hud.update_objectives(false, false, false, false)
 	hud.set_sector_name(FloorGenerator.get_sector_at(player.global_position, Loc.current_lang))
@@ -388,15 +413,41 @@ func _set_holding_cage_locked(locked: bool) -> void:
 		dsh.disabled = not locked
 
 
+func _obsolete(item: String) -> bool:
+	match item:
+		"crowbar": return planks_removed
+		"cutters": return cable_cut
+		"fuse": return power_restored or not _fuse_operator.is_empty()
+		"key": return padlock_unlocked
+		"code_note": return _note_read or safe_opened
+		"screwdriver":
+			for vent in _vents.values():
+				if not vent.is_open:
+					return false
+			return not _vents.is_empty()
+	return false
+
+
+func _retire_tools() -> void:
+	# Also retire duplicate tools, tools on the floor and those used by a teammate.
+	for item in player.inventory.duplicate():
+		if _obsolete(item):
+			player.consume_item_by_id(item)
+	for pid in _world_pickups.keys():
+		if _obsolete(_world_pickups[pid].item_id):
+			_remove_world_pickup(pid)
+
+
 func _spawn_world_pickup(item_id: String, pos: Vector3, custom_id: String = "") -> String:
 	var pid := custom_id
 	if pid.is_empty():
 		pid = "pk_%s_%d" % [SaveState.player_id, _next_pickup_seq]
 	_next_pickup_seq += 1
 
-	if _world_pickups.has(pid):
+	if _obsolete(item_id) or _world_pickups.has(pid):
 		return pid
 
+	_carriers.erase(item_id)
 	var holder := Node3D.new()
 	holder.position = pos
 	dynamic_root.add_child(holder)
@@ -405,6 +456,7 @@ func _spawn_world_pickup(item_id: String, pos: Vector3, custom_id: String = "") 
 	holder.add_child(mdl)
 
 	var sb := StaticBody3D.new()
+	sb.collision_layer = 8 # Interaction ray only. Never block movement or thrown items.
 	sb.position = Vector3(0, 0.14, 0)
 	sb.set_meta("interact_type", "pickup")
 	sb.set_meta("pickup_id", pid)
@@ -457,7 +509,7 @@ func _build_aim_prompt_for(col: Node) -> String:
 	match itype:
 		"pickup":
 			var iid := str(col.get_meta("item_id"))
-			var iname := (Loc.t("ITEM_code_note") % safe_code) if iid == "code_note" else Loc.t("ITEM_" + iid)
+			var iname := Loc.t("CIPHER_NOTE") if iid == "code_note" else Loc.t("ITEM_" + iid)
 			return Loc.t("PROMPT_TAKE") % iname
 		"door":
 			var did := str(col.get_meta("door_id"))
@@ -484,16 +536,20 @@ func _build_aim_prompt_for(col: Node) -> String:
 		"cabinet":
 			var cid := str(col.get_meta("cabinet_id"))
 			if _cabinets.has(cid) and not bool(_cabinets[cid]["is_open"]):
-				return Loc.t("PROMPT_SEARCH_DRAWER")
+				return Loc.t("SEARCH_DESK") if cid.begins_with("desk_") else Loc.t("PROMPT_SEARCH_DRAWER")
 		"safe":
 			return Loc.t("PROMPT_SAFE_OPENED") if safe_opened else Loc.t("PROMPT_SAFE_ENTER")
 		"generator":
 			if power_restored:
 				return Loc.t("PROMPT_GEN_ONLINE")
+			if not _fuse_operator.is_empty():
+				return Loc.t("SEND_TO_GATE")
 			return Loc.t("PROMPT_GEN_INSERT") if held == "fuse" else Loc.t("PROMPT_GEN_NEED_FUSE")
 		"exit_gate":
+			if not _fuse_operator.is_empty() and not power_restored:
+				return Loc.t("SEND_TO_GATE" if _fuse_operator == SaveState.player_id and _any_remote_teammate_active() else "CLOSE_RELAY")
 			if planks_removed and cable_cut and power_restored and padlock_unlocked:
-				return Loc.t("PROMPT_EXIT_ESCAPE")
+				return Loc.t("REGROUP") if _crew_away() else Loc.t("PROMPT_EXIT_ESCAPE")
 			if held == "crowbar" and not planks_removed:
 				return Loc.t("PROMPT_EXIT_PRY")
 			if held == "cutters" and not cable_cut:
@@ -558,19 +614,16 @@ func _on_player_interact(aim_origin: Vector3, aim_dir: Vector3) -> void:
 			var iid := str(col.get_meta("item_id"))
 			if not _world_pickups.has(pid):
 				return
-			if not player.add_item_to_inventory(iid):
+			if iid != "code_note" and not player.add_item_to_inventory(iid):
 				hud.show_toast(Loc.t("PROMPT_INV_FULL"))
 				return
 			SynthAudio.play_2d("item_pickup", -3.0)
-			_remove_world_pickup(pid)
+			_take_pickup(pid,SaveState.player_id)
 			_record_double_tap_hint_progress()
 			hud.advance_tutorial_if_step(2)
 			NetRelay.send_game_event("pickup_taken", {"pid": pid, "iid": iid})
 			if iid == "code_note":
-				player.known_safe_code = safe_code
-				hud.refresh_inventory_bar()
-				hud.show_toast(Loc.t("TOAST_CODE_FOUND") % safe_code)
-				NetRelay.send_game_event("note_shared", {"code": safe_code})
+				_read_note(true)
 
 		"door":
 			var did := str(col.get_meta("door_id"))
@@ -614,14 +667,17 @@ func _on_player_interact(aim_origin: Vector3, aim_dir: Vector3) -> void:
 
 		"safe":
 			if not safe_opened:
+				_generator_pad = false
 				hud.open_safe_modal(player.known_safe_code)
 				_record_double_tap_hint_progress()
 
 		"generator":
 			if not power_restored:
-				if held == "fuse":
-					player.consume_equipped_item()
-					_activate_generator(true)
+				if not _fuse_operator.is_empty():
+					hud.show_toast(Loc.t("SEND_TO_GATE"))
+				elif held == "fuse":
+					_generator_pad = true
+					hud.open_safe_modal("", _power_riddle()[0])
 					_record_double_tap_hint_progress()
 				else:
 					hud.show_toast(Loc.t("PROMPT_GEN_NEED_FUSE"))
@@ -651,6 +707,7 @@ func _open_vent_hatch(vent_id: String, silent: bool, broadcast: bool) -> void:
 	if bool(v["is_open"]):
 		return
 	v["is_open"] = true
+	_retire_tools()
 	var sh := v.get("shape") as CollisionShape3D
 	if sh != null:
 		sh.disabled = true
@@ -711,6 +768,15 @@ func _on_door_smashed_nearby(door_pos: Vector3) -> void:
 		player.add_camera_trauma(clampf(1.0 - d / 14.0, 0.25, 0.85))
 
 
+func _take_pickup(pid: String, who: String) -> void:
+	if _world_pickups.has(pid):
+		var item: String = _world_pickups[pid].item_id
+		if item in UNIQUE_TOOLS:
+			var p: Vector3 = _world_pickups[pid].node.global_position
+			_carriers[item] = {"id":who,"pos":[p.x,p.y,p.z],"pid":pid}
+	_remove_world_pickup(pid)
+
+
 func _remove_world_pickup(pid: String) -> void:
 	if _world_pickups.has(pid):
 		var n := _world_pickups[pid]["node"] as Node3D
@@ -751,20 +817,71 @@ func _open_cabinet(cab_id: String, broadcast: bool) -> void:
 		NetRelay.send_game_event("cabinet_open", {"id": cab_id})
 
 
+func _read_note(broadcast: bool) -> void:
+	_note_read = true
+	# Encoded strip. The keypad shows the order of the contacts, never the answer.
+	player.known_safe_code = safe_code[2] + safe_code[0] + safe_code[3] + safe_code[1]
+	_retire_tools()
+	hud.refresh_inventory_bar()
+	if broadcast:
+		NetRelay.send_game_event("note_shared", {})
+	hud.show_toast(Loc.t("STRIP") % player.known_safe_code)
+
+
+func _power_riddle() -> PackedStringArray:
+	var a := 40 + posmod(current_seed, 29)
+	var b := 10 + posmod(current_seed >> 6, 18)
+	return PackedStringArray(["A = %d      B = %d\n[ A + B ]   [ A − B ]" % [a,b], "%02d%02d" % [a+b,a-b]])
+
+
+func _crew_away() -> bool:
+	if NetRelay.room_code.is_empty():
+		return false
+	var gate := _map_data["exit_gate"] as Node3D
+	for ally: RemoteListener in remote_listeners.values():
+		if not ally.is_dead and not ally.is_downed and not ally.is_frozen and ally.global_position.distance_to(gate.global_position) > 5.5:
+			return true
+	return false
+
+
+func _prime_generator(operator: String) -> void:
+	if power_restored or not _fuse_operator.is_empty():
+		return
+	_fuse_operator = operator
+	_retire_tools()
+	_sync_escape_ui()
+	hud.show_toast(Loc.t("SEND_TO_GATE" if operator == SaveState.player_id else "TEAM_RELAY"))
+
+
 func _on_safe_code_submitted(entered: String) -> void:
-	if entered == safe_code:
+	if phase != Phase.PLAYING:
+		return
+	if _generator_pad and entered == _power_riddle()[1]:
+		_generator_pad = false
+		hud.close_safe_modal()
+		if power_restored or not _fuse_operator.is_empty() or not player.consume_item_by_id("fuse"):
+			return
+		if NetRelay.room_code.is_empty() or not _any_remote_teammate_active():
+			_activate_generator(true)
+		else:
+			_prime_generator(SaveState.player_id)
+			NetRelay.send_game_event("relay_primed", {})
+		return
+	if not _generator_pad and entered == safe_code:
 		hud.close_safe_modal()
 		_unlock_safe(true)
-	else:
-		SynthAudio.play_2d("keypad_error", 0.0)
-		if _map_data.has("safe_key_pos"):
-			AcousticBus.emit_noise(_map_data["safe_key_pos"], 16.0, 0.78, "alarm")
+		return
+	hud._update_safe_display()
+	SynthAudio.play_2d("keypad_error", 0.0)
+	var source := _map_data["generator_node" if _generator_pad else "safe_node"] as Node3D
+	AcousticBus.emit_noise(source.global_position, 16.0, 0.78, "alarm")
 
 
 func _unlock_safe(broadcast: bool) -> void:
 	if safe_opened:
 		return
 	safe_opened = true
+	_retire_tools()
 	var snode := _map_data.get("safe_node") as Node3D
 	if snode != null:
 		var spiv := AssetLibrary.find_child_by_prefix(snode, "SafeDoorPivot") as Node3D
@@ -781,6 +898,7 @@ func _activate_generator(broadcast: bool) -> void:
 	if power_restored:
 		return
 	power_restored = true
+	_fuse_operator = ""
 	var gnode := _map_data.get("generator_node") as Node3D
 	if gnode != null:
 		var finst := AssetLibrary.find_child_by_prefix(gnode, "FuseInstalled") as Node3D
@@ -811,8 +929,17 @@ func _interact_exit_gate(held: String) -> void:
 	if gate == null:
 		return
 	var gate_pos := gate.global_position
+	if not _fuse_operator.is_empty() and not power_restored:
+		if _fuse_operator != SaveState.player_id or not _any_remote_teammate_active():
+			_activate_generator(true)
+		else:
+			hud.show_toast(Loc.t("SEND_TO_GATE"))
+		return
 
 	if planks_removed and cable_cut and power_restored and padlock_unlocked:
+		if _crew_away():
+			hud.show_toast(Loc.t("REGROUP"))
+			return
 		_trigger_victory(true)
 		return
 
@@ -836,7 +963,6 @@ func _interact_exit_gate(held: String) -> void:
 		_sync_escape_ui()
 	elif held == "key" and not padlock_unlocked:
 		padlock_unlocked = true
-		player.consume_equipped_item()
 		var pd := AssetLibrary.find_child_by_prefix(gate, "LockPadlock") as Node3D
 		if pd != null:
 			pd.visible = false
@@ -850,6 +976,8 @@ func _interact_exit_gate(held: String) -> void:
 
 
 func _sync_escape_ui() -> void:
+	_retire_tools()
+	hud.relay_pending = not _fuse_operator.is_empty()
 	hud.update_objectives(planks_removed, cable_cut, power_restored, padlock_unlocked)
 
 
@@ -868,9 +996,9 @@ func _trigger_victory(broadcast: bool) -> void:
 	var ask_review := SaveState.record_match_finished(true, match_elapsed_sec)
 	if broadcast:
 		NetRelay.send_game_event("victory", {"elapsed": match_elapsed_sec})
-	hud.show_end_screen(true, match_elapsed_sec)
-	if ask_review:
-		AndroidDevice.request_in_app_review()
+	(_map_data["escape_route"] as Node3D).show()
+	(_map_data["gate_body"] as StaticBody3D).set_deferred("collision_layer", 0)
+	_begin_finale(ask_review)
 
 
 # ===========================================================================
@@ -962,13 +1090,19 @@ func _update_flying_items_and_flares(delta: float) -> void:
 					AcousticBus.emit_noise(land_pos, 28.0, 1.0, "bottle_shatter")
 			else:
 				SynthAudio.play_3d("item_clatter", land_pos, -1.0)
-				var pid := _spawn_world_pickup(str(f["item_id"]), Vector3(land_pos.x, 0.05, land_pos.z))
+				# Only the thrower creates the pickup. Peers receive the same ID and position.
 				if bool(f["local"]):
+					if not hit.is_empty():
+						var normal: Vector3 = hit["normal"]
+						if normal.y < .6:
+							land_pos += normal * .26
+							land_pos.y = .05
+					var pid := _spawn_world_pickup(str(f["item_id"]),land_pos)
 					AcousticBus.emit_noise(land_pos, 12.0, 0.65, "tool_drop")
 					NetRelay.send_game_event("spawn_pickup", {
 						"pid": pid,
 						"iid": str(f["item_id"]),
-						"pos": [land_pos.x, 0.05, land_pos.z]
+						"pos": [land_pos.x, land_pos.y, land_pos.z]
 					})
 		else:
 			f["vel"] = vel
@@ -1349,9 +1483,7 @@ func _trigger_game_over(broadcast: bool = true) -> void:
 		NetRelay.send_game_event("game_over", {})
 	monster_director.clear_stalker()
 	var ask_review := SaveState.record_match_finished(false, match_elapsed_sec)
-	hud.show_end_screen(false, match_elapsed_sec, not NetRelay.room_code.is_empty())
-	if ask_review:
-		AndroidDevice.request_in_app_review()
+	_begin_finale(ask_review)
 
 
 # ===========================================================================
@@ -1392,15 +1524,8 @@ func _process(delta: float) -> void:
 				_menu_anim.advance(prop_step)
 		return
 
-	if gate_opening and _map_data.has("exit_gate"):
-		var gate := _map_data["exit_gate"] as Node3D
-		if is_instance_valid(gate):
-			var dl := AssetLibrary.find_child_by_prefix(gate, "DoorLeft") as Node3D
-			var dr := AssetLibrary.find_child_by_prefix(gate, "DoorRight") as Node3D
-			if dl != null:
-				dl.position.x = move_toward(dl.position.x, -1.15, prop_step * 1.2)
-			if dr != null:
-				dr.position.x = move_toward(dr.position.x, 1.15, prop_step * 1.2)
+	if _final_camera != null and _final_time >= 0:
+		_tick_finale(delta)
 
 	if phase != Phase.PLAYING:
 		return
@@ -1466,6 +1591,7 @@ func _process(delta: float) -> void:
 func _update_tutorial_progression() -> void:
 	if not hud.is_tutorial_active() or player == null:
 		return
+	var step := hud._tut_step
 	var moved_dist := Vector2(player.global_position.x - _tut_start_pos.x, player.global_position.z - _tut_start_pos.z).length()
 	if player.is_crouching or moved_dist > 2.5:
 		hud.advance_tutorial_if_step(1)
@@ -1474,12 +1600,12 @@ func _update_tutorial_progression() -> void:
 	for s_item in player.inventory:
 		if not s_item.is_empty():
 			inv_count += 1
-	if player.flashlight_on != _tut_prev_flashlight or inv_count > _tut_prev_inv_count:
+	if step == 2 and (player.flashlight_on != _tut_prev_flashlight or inv_count > _tut_prev_inv_count):
 		hud.advance_tutorial_if_step(2)
 	_tut_prev_flashlight = player.flashlight_on
 	_tut_prev_inv_count = inv_count
 
-	if player.cooling_off or player.is_hiding_in_locker:
+	if step == 3 and (player.cooling_off or player.is_hiding_in_locker):
 		hud.advance_tutorial_if_step(3)
 
 
@@ -1502,7 +1628,9 @@ func _on_peer_updated(peer_id: String, state: Dictionary) -> void:
 		# Late-join friend: hand them the full live match state so they drop into the ongoing descent!
 		if NetRelay.is_host and phase != Phase.MAIN_MENU and not _snapshot_sent.has(peer_id):
 			_snapshot_sent[peer_id] = true
-			NetRelay.send_game_event("match_snapshot", _build_match_snapshot())
+			var snapshot := _build_match_snapshot()
+			snapshot["recipient"] = peer_id
+			NetRelay.send_game_event("match_snapshot", snapshot)
 	(remote_listeners[peer_id] as RemoteListener).apply_network_state(state)
 
 
@@ -1535,6 +1663,8 @@ func _build_match_snapshot() -> Dictionary:
 		"planks": planks_removed,
 		"cable": cable_cut,
 		"power": power_restored,
+		"operator": _fuse_operator,
+		"note_read": _note_read,
 		"padlock": padlock_unlocked,
 		"safe": safe_opened,
 		"cage": bool(_holding_cage.get("is_locked", false)),
@@ -1542,6 +1672,7 @@ func _build_match_snapshot() -> Dictionary:
 		"vents": open_vents,
 		"cabs": open_cabs,
 		"pickups": pickups,
+		"carriers": _carriers.duplicate(true),
 		"ended": phase == Phase.ENDED,
 		"victory": gate_opening
 	}
@@ -1550,6 +1681,9 @@ func _build_match_snapshot() -> Dictionary:
 func _apply_match_snapshot(d: Dictionary) -> void:
 	start_match(int(d.get("seed", current_seed)), int(d.get("diff", current_difficulty)))
 	match_elapsed_sec = float(d.get("elapsed", 0.0))
+	if d.get("note_read",false):
+		_read_note(false)
+	_fuse_operator = str(d.get("operator",""))
 	for did in d.get("doors", []):
 		for dd in _doors:
 			if str(dd["id"]) == str(did):
@@ -1588,6 +1722,7 @@ func _apply_match_snapshot(d: Dictionary) -> void:
 		if typeof(p) == TYPE_DICTIONARY and typeof(p.get("pos")) == TYPE_ARRAY and (p["pos"] as Array).size() >= 3:
 			var a: Array = p["pos"]
 			_spawn_world_pickup(str(p.get("iid", "bottle")), Vector3(float(a[0]), float(a[1]), float(a[2])), str(p.get("pid", "")))
+	_carriers = d.get("carriers",{}).duplicate(true)
 	_sync_escape_ui()
 	hud.show_toast(Loc.t("TOAST_MP_SYNC"))
 	if bool(d.get("ended", false)):
@@ -1628,6 +1763,13 @@ func _on_host_migrated(new_host_id: String, _new_host_name: String) -> void:
 
 
 func _on_peer_removed(peer_id: String) -> void:
+	_snapshot_sent.erase(peer_id)
+	for item in _carriers.keys():
+		var entry: Dictionary = _carriers[item]
+		if entry.id == peer_id:
+			_carriers.erase(item)
+			var p: Array = entry.pos
+			_spawn_world_pickup(item, Vector3(p[0],p[1],p[2]),entry.pid)
 	if remote_listeners.has(peer_id):
 		var rl := remote_listeners[peer_id] as RemoteListener
 		if is_instance_valid(rl):
@@ -1656,7 +1798,8 @@ func _on_remote_event(_from_id: String, ev: String, data: Dictionary) -> void:
 		"start_match":
 			start_match(int(data.get("seed", 10707)), int(data.get("diff", SaveState.DIFF_NORMAL)))
 		"match_snapshot":
-			_apply_match_snapshot(data)
+			if data.get("recipient",SaveState.player_id) == SaveState.player_id:
+				_apply_match_snapshot(data)
 		"stalker_sync":
 			monster_director.apply_remote_stalker_state(data)
 		"noise":
@@ -1684,7 +1827,7 @@ func _on_remote_event(_from_id: String, ev: String, data: Dictionary) -> void:
 		"cabinet_open":
 			_open_cabinet(str(data.get("id", "")), false)
 		"pickup_taken":
-			_remove_world_pickup(str(data.get("pid", "")))
+			_take_pickup(str(data.get("pid", "")),_from_id)
 		"spawn_pickup":
 			if typeof(data.get("pos")) == TYPE_ARRAY and data["pos"].size() >= 3:
 				var p: Array = data["pos"]
@@ -1702,9 +1845,10 @@ func _on_remote_event(_from_id: String, ev: String, data: Dictionary) -> void:
 					false
 				)
 		"note_shared":
-			player.known_safe_code = str(data.get("code", safe_code))
-			hud.refresh_inventory_bar()
-			hud.show_toast(Loc.t("TOAST_CODE_FOUND") % player.known_safe_code)
+			_read_note(false)
+		"relay_primed":
+			if phase == Phase.PLAYING and NetRelay.peers.has(_from_id):
+				_prime_generator(_from_id)
 		"safe_unlocked":
 			_unlock_safe(false)
 		"lock_cleared":
@@ -1759,3 +1903,87 @@ func _on_remote_event(_from_id: String, ev: String, data: Dictionary) -> void:
 			_trigger_game_over(false)
 		"victory":
 			_trigger_victory(false)
+
+var _final_camera: Camera3D
+var _final_fade: CanvasLayer
+var _veil: ColorRect
+var _final_time := 0.0
+var _review_after := false
+var _final_step := -1
+var _door_leaves: Array[Node3D] = []
+
+func _begin_finale(review: bool) -> void:
+	_clear_finale()
+	_review_after = review
+	_final_time = 0
+	_final_step = -1
+	player.controls_enabled = false
+	AcousticBus.set_context(AcousticBus.Context.IDLE)
+	hud.hide()
+	for ally in remote_listeners.values():
+		ally.hide()
+	_final_camera = Camera3D.new()
+	add_child(_final_camera)
+	_final_camera.global_transform = player.camera.global_transform
+	_final_camera.cull_mask &= ~2
+	_final_camera.make_current()
+	_final_fade = CanvasLayer.new()
+	_final_fade.layer = 90
+	add_child(_final_fade)
+	_veil = ColorRect.new()
+	_final_fade.add_child(_veil)
+	_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if gate_opening:
+		var gate := _map_data["exit_gate"] as Node3D
+		for key in ["DoorLeft", "DoorRight"]:
+			_door_leaves.append(AssetLibrary.find_child_by_prefix(gate, key) as Node3D)
+		for key in ["LockPlanks", "LockCable", "LockPadlock"]:
+			(AssetLibrary.find_child_by_prefix(gate, key) as Node3D).hide()
+	_tick_finale(0)
+
+func _clear_finale() -> void:
+	if _final_camera == null:
+		return
+	_final_camera.queue_free()
+	_final_camera = null
+	if is_instance_valid(_final_fade):
+		_final_fade.queue_free()
+	_final_fade = null
+	_door_leaves.clear()
+	player.camera.make_current()
+	hud.show()
+
+func _tick_finale(delta: float) -> void:
+	_final_time += delta
+	var t := _final_time
+	var duration := 4.3 if gate_opening else 1.25
+	if gate_opening:
+		var slide := smoothstep(0.12, 1.35, t) * 1.22
+		_door_leaves[0].position.x = -slide
+		_door_leaves[1].position.x = slide
+		var run := clampf((t - 0.85) / 3.35, 0, 1)
+		var stride := run * 11.0
+		var bob := 0.0 if SaveState.reduce_motion else smoothstep(0, 0.18, run)
+		var distance_run := 13.0 * run * run * (2 - run)
+		_final_camera.position = Vector3(0.045 * sin(stride * PI) * bob, 1.56 + 0.042 * sin(stride * TAU) * bob, -24.8 - distance_run)
+		_final_camera.rotation.x = lerpf(-0.065, 0.23, smoothstep(2.9, 4.1, t))
+		_final_camera.rotation.y = 0
+		_final_camera.rotation.z = 0.012 * sin(stride * PI) * bob
+		_final_camera.fov = 70 + bob * 7
+		if int(stride) > _final_step and run > 0:
+			_final_step = int(stride)
+			SynthAudio.play_2d("step_tile", -5.0, 1.1)
+		_veil.color = Color(0.78, 0.94, 1, smoothstep(3.45, 4.23, t))
+	else:
+		if not SaveState.reduce_motion:
+			_final_camera.rotation.z += delta * 0.35
+			_final_camera.position.y = maxf(0.22, _final_camera.position.y - delta * t * 2)
+		_veil.color = Color(0.018, 0, 0, smoothstep(0, 1.1, t))
+	if t >= duration:
+		_final_time = -1
+		_final_fade.queue_free()
+		_final_fade = null
+		hud.show()
+		hud.show_end_screen(gate_opening, match_elapsed_sec, not gate_opening and not NetRelay.room_code.is_empty())
+		if _review_after:
+			AndroidDevice.request_in_app_review()

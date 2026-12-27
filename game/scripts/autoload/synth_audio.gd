@@ -46,7 +46,7 @@ const VARIANT_BANKS := {
 const ALL_CANONICAL_CLIPS: Array[String] = [
 	"ambient_drone", "menu_theme", "chase_theme",
 	"ui_click", "step_tile", "step_wet", "step_crouch",
-	"monster_step", "monster_snarl", "monster_roar",
+	"listener_voice", "monster_step", "monster_snarl", "monster_roar",
 	"catch_slam", "jumpscare_screech", "heartbeat",
 	"fan_loop", "pressure_release",
 	"door_creak", "door_close", "door_smash",
@@ -143,6 +143,12 @@ func _ready() -> void:
 	add_child(_chase_music_player)
 
 
+func stop_loops() -> void:
+	for loop in [_menu_music_player, _drone_player, _chase_music_player]:
+		if is_instance_valid(loop):
+			loop.stop()
+
+
 func set_menu_music(enabled: bool) -> void:
 	_in_menu_mode = enabled
 	if DisplayServer.get_name() == "headless":
@@ -215,8 +221,8 @@ func _ensure_audio_buses() -> void:
 		AudioServer.set_bus_send(v_idx, &"Master")
 		var vcomp := AudioEffectCompressor.new()
 		vcomp.threshold = -16.0
-		vcomp.ratio = 3.2
-		vcomp.gain = 4.5
+		vcomp.ratio = 2.1
+		vcomp.gain = 2.5
 		vcomp.attack_us = 2000.0
 		vcomp.release_ms = 110.0
 		AudioServer.add_bus_effect(v_idx, vcomp)
@@ -224,8 +230,8 @@ func _ensure_audio_buses() -> void:
 			var vrev := AudioEffectReverb.new()
 			vrev.room_size = 0.72
 			vrev.damping = 0.34
-			vrev.wet = 0.24
-			vrev.dry = 0.88
+			vrev.wet = 0.025
+			vrev.dry = 0.99
 			AudioServer.add_bus_effect(v_idx, vrev)
 
 
@@ -482,6 +488,15 @@ func update_tension_heartbeat(delta: float, monster_dist: float, in_chase: bool)
 		play_2d("heartbeat", lerpf(-13.5, -1.5, closeness), lerpf(0.92, 1.16, closeness))
 
 
+var _voice_ready_at := 0
+
+func stalker_voice() -> void:
+	var now := Time.get_ticks_msec()
+	if now >= _voice_ready_at:
+		_voice_ready_at = now + 11000
+		play_2d("listener_voice", -5.5, randf_range(0.93, 1.04))
+
+
 func update_chase_music(delta: float, in_chase: bool, monster_dist: float) -> void:
 	if DisplayServer.get_name() == "headless" or _chase_music_player == null or not is_instance_valid(_chase_music_player):
 		return
@@ -491,14 +506,15 @@ func update_chase_music(delta: float, in_chase: bool, monster_dist: float) -> vo
 		return
 	var safe_delta := maxf(delta, 0.0)
 	if in_chase:
-		var prox := clampf(1.0 - (monster_dist / 14.0), 0.0, 1.0)
-		var target_vol := lerpf(-10.0, -5.0, prox)
-		var target_pitch := 1.0 if OS.get_name() == "Android" else lerpf(1.0, 1.07, prox)
+		var prox := clampf(1.0 - (monster_dist / 16.0), 0.0, 1.0)
+		var target_vol := lerpf(-8.5, -2.5, prox)
+		var target_pitch := 1.0 if OS.get_name() == "Android" else lerpf(1.0, 1.06, prox)
 		if not _chase_music_player.playing:
-			_chase_music_player.volume_db = -24.0
+			stalker_voice()
+			_chase_music_player.volume_db = -14.0
 			_chase_music_player.pitch_scale = target_pitch
 			_chase_music_player.play()
-		var alpha := 1.0 - exp(-safe_delta * 10.0)
+		var alpha := 1.0 - exp(-safe_delta * 13.0)
 		_chase_music_player.volume_db = lerpf(_chase_music_player.volume_db, target_vol, alpha)
 		_chase_music_player.pitch_scale = lerpf(_chase_music_player.pitch_scale, target_pitch, alpha)
 	else:
@@ -508,7 +524,7 @@ func update_chase_music(delta: float, in_chase: bool, monster_dist: float) -> vo
 				_chase_music_player.volume_db = -80.0
 				_chase_music_player.pitch_scale = 1.0
 				return
-			_chase_music_player.volume_db = move_toward(_chase_music_player.volume_db, -60.0, safe_delta * 30.0)
+			_chase_music_player.volume_db = move_toward(_chase_music_player.volume_db, -60.0, safe_delta * 24.0)
 			_chase_music_player.pitch_scale = lerpf(_chase_music_player.pitch_scale, 1.0, 1.0 - exp(-safe_delta * 3.0))
 			if _chase_music_player.volume_db <= -59.5:
 				_chase_music_player.stop()

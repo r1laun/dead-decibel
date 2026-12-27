@@ -1314,6 +1314,7 @@ static func _add_spare_parts_crate(parent: Node3D, pos: Vector3, yaw: float) -> 
 	var m_haz := AssetLibrary.get_world_material("hazard")
 	var m_paper := AssetLibrary.get_world_material("lab_paper")
 
+	_add_collider_box(holder, Vector3(.86,.62,.66), Vector3(0,.31,0))
 	# Open top crate box walls
 	_add_visual_box(holder, Vector3(0.86, 0.06, 0.66), Vector3(0.0, 0.03, 0.0), m_crate)
 	_add_visual_box(holder, Vector3(0.86, 0.56, 0.05), Vector3(0.0, 0.30, 0.31), m_crate)
@@ -1453,7 +1454,8 @@ static func _add_transformer_coil_unit(parent: Node3D, pos: Vector3, yaw: float)
 
 
 static func _add_canteen_table_clutter(parent: Node3D, table_pos: Vector3, yaw: float) -> void:
-	# Cafeteria trays, porcelain mugs, kettle, bottles & stools around Staff Canteen tables
+	# Cafeteria trays, porcelain mugs & water carafe arranged neatly on the left/center of the table
+	# (leaving +X / -Z desk-drawer loot corner cleanly open!) + real Soviet briefing_seat chairs.
 	var holder := Node3D.new()
 	holder.position = table_pos
 	holder.rotation.y = yaw
@@ -1461,18 +1463,18 @@ static func _add_canteen_table_clutter(parent: Node3D, table_pos: Vector3, yaw: 
 
 	var m_metal := AssetLibrary.get_world_material("metal")
 	var m_cer := AssetLibrary.get_world_material("ceramic_white")
-	var m_wood := AssetLibrary.get_world_material("wood")
 	var m_amber := AssetLibrary.get_world_material("glass_flask_amber")
 
-	# Two metal cafeteria trays + mugs + bottle on tabletop (y = 1.03m)
-	_add_visual_box(holder, Vector3(0.46, 0.018, 0.32), Vector3(-0.44, 1.03, 0.10), m_metal)
-	_add_visual_box(holder, Vector3(0.46, 0.018, 0.32), Vector3(0.38, 1.03, -0.14), m_metal)
-	for mp in [Vector3(-0.28, 1.08, 0.14), Vector3(0.52, 1.08, -0.06)]:
+	# Two metal cafeteria trays + mugs + bottle on tabletop (y = 1.03m, clear of drawer spawn at (+0.41, 1.04, -0.36))
+	_add_visual_box(holder, Vector3(0.46, 0.018, 0.32), Vector3(-0.48, 1.03, -0.14), m_metal)
+	_add_visual_box(holder, Vector3(0.46, 0.018, 0.32), Vector3(-0.42, 1.03, 0.18), m_metal)
+	_add_visual_box(holder, Vector3(0.42, 0.018, 0.30), Vector3(0.44, 1.03, 0.18), m_metal)
+	for mp in [Vector3(-0.22, 1.08, -0.14), Vector3(-0.18, 1.08, 0.20), Vector3(0.66, 1.08, 0.18)]:
 		var mug := MeshInstance3D.new()
 		var mcm := CylinderMesh.new()
-		mcm.top_radius = 0.045
-		mcm.bottom_radius = 0.04
-		mcm.height = 0.10
+		mcm.top_radius = 0.042
+		mcm.bottom_radius = 0.038
+		mcm.height = 0.095
 		mcm.radial_segments = 8
 		mug.mesh = mcm
 		mug.position = mp
@@ -1486,16 +1488,21 @@ static func _add_canteen_table_clutter(parent: Node3D, table_pos: Vector3, yaw: 
 	bcm.height = 0.24
 	bcm.radial_segments = 8
 	btl.mesh = bcm
-	btl.position = Vector3(0.05, 1.14, 0.02)
+	btl.position = Vector3(0.06, 1.14, 0.04)
 	btl.material_override = m_amber
 	btl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	holder.add_child(btl)
 
-	# 2 upright institutional stools neatly aligned on both sides of the canteen table
-	_add_visual_box(holder, Vector3(0.38, 0.05, 0.38), Vector3(-0.46, 0.50, 0.68), m_wood)
-	_add_visual_box(holder, Vector3(0.05, 0.50, 0.05), Vector3(-0.46, 0.25, 0.68), m_metal)
-	_add_visual_box(holder, Vector3(0.38, 0.05, 0.38), Vector3(0.46, 0.50, -0.68), m_wood)
-	_add_visual_box(holder, Vector3(0.05, 0.50, 0.05), Vector3(0.46, 0.25, -0.68), m_metal)
+	# 3 institutional Soviet wooden-slat canteen chairs tucked cleanly around table
+	# (drawer side (+0.41, -0.42) and both table ends remain completely open for looting & under-table hiding!)
+	var chair_specs := [
+		[Vector3(-0.48, 0.0, -0.78), PI],
+		[Vector3(-0.48, 0.0,  0.78), 0.0],
+		[Vector3( 0.44, 0.0,  0.78), 0.0],
+	]
+	for cs in chair_specs:
+		var world_cpos := table_pos + (cs[0] as Vector3).rotated(Vector3.UP, yaw)
+		_place_prop(parent, "briefing_seat", world_cpos, yaw + float(cs[1]), Vector3(0.44, 0.90, 0.46))
 
 
 static func _add_surgical_lamp_rig(parent: Node3D, pos: Vector3) -> void:
@@ -1548,6 +1555,7 @@ static func _add_decon_shower_stall(parent: Node3D, pos: Vector3, yaw: float) ->
 	var m_wood := AssetLibrary.get_world_material("wood")
 	var m_red := AssetLibrary.get_world_material("emissive_red")
 
+	_add_collider_box(holder, Vector3(.16,2.65,.15), Vector3(0,1.32,-.35))
 	# Vertical riser pipe + overhead arm + wide shower cone head
 	var pipe := MeshInstance3D.new()
 	var pcm := CylinderMesh.new()
@@ -1768,225 +1776,383 @@ static func build_menu_diorama(parent: Node3D) -> Dictionary:
 
 
 # ===========================================================================
-# MASSIVE 64m x 56m (3,584 m²) 14-ROOM LIVED-IN UNDERGROUND COMPLEX
+# MASSIVE 64m x 56m (3,584 m²) 14-ROOM ARCHITECTURAL THEMATIC FURNISHING
+# Every single room is furnished as a single coherent Soviet NII-07 space
+# aligned flush to interior walls, respecting every doorway, vent, nav node,
+# locker, searchable cabinet family, hiding desk, and starter supply surface.
 # ===========================================================================
 static func _furnish_all_14_sectors_thematically(root: Node3D, rng: RandomNumberGenerator) -> void:
 	var m_wood := AssetLibrary.get_world_material("wood")
 	var m_metal := AssetLibrary.get_world_material("metal")
 	var m_trim := AssetLibrary.get_world_material("trim_dark")
-	var m_cer := AssetLibrary.get_world_material("ceramic_white")
 	var m_fab := AssetLibrary.get_world_material("fabric_olive")
+	var m_red := AssetLibrary.get_world_material("emissive_red")
+	var m_paper := AssetLibrary.get_world_material("lab_paper")
 
 	# =========================================================================
-	# 1. Б-04 · ПАЛАТА ПРОБУЖДЕНИЯ (X: -31.82..-18.18, Z: 16.18..27.82)
-	# Existing: gurneys (-28.5,25.5), (-22.0,25.2); shelf (-28.8,16.8); cab (-31.2,18.2); locker (-31.2,23.5)
+	# 1. Б-04 · ПАЛАТА ПРОБУЖДЕНИЯ (Awakening Ward)
+	# Bounds: X -31.82..-18.18 | Z 16.18..27.82 | Door (-24.72,16) | Vent (-18,22.6)
+	# Fixed: loc_ward (-31.2,23.8), cab_ward med_cart (-31.22,19.3), spawns (-26.5..-23.5, 20..22.5)
 	# =========================================================================
-	# Bedside hospital nightstands flush beside both ward gurneys + vital-signs CRT monitor
-	_add_static_box(root, Vector3(0.56, 0.72, 0.56), Vector3(-29.7, 0.36, 25.5), m_metal)
-	_add_static_box(root, Vector3(0.56, 0.72, 0.56), Vector3(-20.8, 0.36, 25.2), m_metal)
-	_add_crt_monitor_bank(root, Vector3(-29.7, 0.72, 25.5), PI * 0.45, 1, "crt_screen_radar")
-	# Nurse duty bench flush against south wall (deck y = 0.92; built-in flasks on +X, our fan on -X!)
-	_place_prop(root, "prop_lab_bench", Vector3(-25.2, 0.0, 27.36), PI, Vector3(2.1, 0.92, 0.82))
-	_add_desk_fan_and_bin(root, Vector3(-24.65, 0.92, 27.36), PI, Vector3(-1.35, 0.0, 0.10))
-	# FNAF 3 Ref 1 corner spare-equipment crate tucked cleanly in SE corner (clear of shelf & cabinet!)
-	_add_spare_parts_crate(root, Vector3(-19.2, 0.0, 26.8), -0.25)
-	_add_supply_crate_stack(root, Vector3(-19.4, 0.0, 17.2), 0.15, true)
-	_add_wall_chalkboard(root, Vector3(-18.22, 2.08, 25.2), -PI * 0.5, Vector2(1.9, 1.05))
-	_add_scattered_papers(root, Vector3(-25.2, 0.0, 25.6), rng, 4)
+	# Three aligned Soviet recovery beds along South wall separated by privacy curtains
+	_place_prop(root, "prop_ward_bed", Vector3(-28.4, 0.0, 26.55), 0.0, Vector3(0.94, 0.92, 2.02))
+	_place_prop(root, "prop_ward_bed", Vector3(-24.7, 0.0, 26.55), 0.0, Vector3(0.94, 0.92, 2.02))
+	_place_prop(root, "prop_ward_bed", Vector3(-20.9, 0.0, 26.55), 0.0, Vector3(0.94, 0.92, 2.02))
+	_place_prop(root, "prop_medical_curtain", Vector3(-26.45, 0.0, 26.55), PI * 0.5, Vector3(1.66, 1.84, 0.24))
+	_place_prop(root, "prop_medical_curtain", Vector3(-22.65, 0.0, 26.55), PI * 0.5, Vector3(1.66, 1.84, 0.24))
+	# Bedside steel nightstands flush against South wall (top y = 0.72; East two hold starter pickups!)
+	_add_static_box(root, Vector3(0.56, 0.72, 0.56), Vector3(-29.55, 0.36, 27.32), m_metal)
+	_add_crt_monitor_bank(root, Vector3(-29.55, 0.72, 27.32), PI, 1, "crt_screen_radar")
+	_add_static_box(root, Vector3(0.56, 0.72, 0.56), Vector3(-23.65, 0.36, 27.32), m_metal)
+	_add_static_box(root, Vector3(0.56, 0.72, 0.56), Vector3(-19.85, 0.36, 27.32), m_metal)
+	# IV drip stands cleanly tucked on the left side of Beds 1 & 2 (zero overlap with nightstands)
+	_place_prop(root, "prop_iv_drip", Vector3(-27.45, 0.0, 27.18), 0.2, Vector3(0.24, 1.70, 0.24))
+	_place_prop(root, "prop_iv_drip", Vector3(-25.62, 0.0, 27.18), -0.3, Vector3(0.24, 1.70, 0.24))
+	# NW sanitary washbasin + pipe riser & clean linen shelving rack flanking North door
+	_place_prop(root, "prop_washbasin", Vector3(-31.54, 0.0, 17.5), -PI * 0.5, Vector3(0.78, 1.40, 0.50))
+	_place_prop(root, "prop_pipes", Vector3(-31.65, 0.0, 16.65), -PI * 0.5, Vector3(0.42, 2.80, 0.24))
+	_place_prop(root, "prop_shelving_rack", Vector3(-28.6, 0.0, 16.62), 0.0, Vector3(1.85, 2.20, 0.64))
+	# NE Orderly / Nurse duty desk (top y = 0.78; holds fan on left, starter supplies on right) + chair
+	_add_static_box(root, Vector3(1.90, 0.06, 0.80), Vector3(-20.4, 0.75, 17.15), m_wood)
+	for lx in [-0.86, 0.86]:
+		for lz in [-0.34, 0.34]:
+			_add_static_box(root, Vector3(0.06, 0.72, 0.06), Vector3(-20.4 + lx, 0.36, 17.15 + lz), m_metal)
+	_add_desk_fan_and_bin(root, Vector3(-21.02, 0.78, 17.15), 0.0, Vector3(-0.72, 0.0, 0.15))
+	_place_prop(root, "briefing_seat", Vector3(-20.4, 0.0, 17.95), 0.0, Vector3(0.44, 0.90, 0.46))
+	# Patient chart chalkboard on East wall south of vent
+	_add_wall_chalkboard(root, Vector3(-18.22, 2.08, 25.4), -PI * 0.5, Vector2(1.9, 1.05))
+	_add_scattered_papers(root, Vector3(-24.7, 0.0, 24.4), rng, 4)
 
 	# =========================================================================
-	# 2. Б-05 · СТОЛОВАЯ ПЕРСОНАЛА (X: -17.82..-4.18, Z: 16.18..27.82)
-	# Existing: tables (-13.2,22.0), (-8.2,24.5); shelves (-15.5,27.2), (-6.5,27.2); cab (-5.0,27.2)
+	# 2. Б-05 · СТОЛОВАЯ ПЕРСОНАЛА (Staff Canteen)
+	# Bounds: X -17.82..-4.18 | Z 16.18..27.82 | Doors (-11,16), (-4,22) | Vent (-18,22.6)
+	# Fixed: desk_0 (-14.2,19.2), desk_1 (-7.4,19.2), cab_canteen (-4.95,27.22), pa_canteen (-13.6,27.68)
 	# =========================================================================
-	_add_canteen_table_clutter(root, Vector3(-13.2, 0.0, 22.0), 0.0)
-	_add_canteen_table_clutter(root, Vector3(-8.2, 0.0, 24.5), PI * 0.5)
-	# Cafeteria serving counter flush against south wall between the two shelving racks
-	_add_static_box(root, Vector3(3.8, 0.96, 0.84), Vector3(-11.0, 0.48, 27.36), m_metal)
-	_add_visual_box(root, Vector3(3.86, 0.05, 0.90), Vector3(-11.0, 0.985, 27.36), m_trim)
-	for tray_x in [-12.2, -11.35, -10.5]:
-		_add_visual_box(root, Vector3(0.54, 0.035, 0.38), Vector3(tray_x, 1.025, 27.32), m_cer)
-	_add_desk_fan_and_bin(root, Vector3(-9.55, 1.01, 27.36), PI, Vector3.ZERO)
-	_add_wall_chalkboard(root, Vector3(-11.0, 2.16, 27.78), PI, Vector2(2.3, 1.08))
-	_add_supply_crate_stack(root, Vector3(-5.6, 0.0, 17.0), 0.12, true)
-	_add_scattered_papers(root, Vector3(-11.0, 0.0, 23.8), rng, 4)
+	# Authentic Soviet cafeteria stainless serving line along South wall
+	_place_prop(root, "prop_canteen_counter", Vector3(-11.0, 0.0, 27.18), 0.0, Vector3(3.42, 1.50, 0.94))
+	_add_wall_chalkboard(root, Vector3(-11.0, 2.26, 27.78), PI, Vector2(2.4, 1.02))
+	# Pantry shelving racks flanking the kitchen line (clean gap at X=-13.6 for pa_canteen!)
+	_place_prop(root, "prop_shelving_rack", Vector3(-15.7, 0.0, 27.26), 0.0, Vector3(1.85, 2.20, 0.64))
+	_place_prop(root, "prop_shelving_rack", Vector3(-6.7, 0.0, 27.26), 0.0, Vector3(1.85, 2.20, 0.64))
+	# Aligned dining table place-settings & Soviet canteen chairs on desk_0 and desk_1
+	_add_canteen_table_clutter(root, Vector3(-14.2, 0.0, 19.2), 0.0)
+	_add_canteen_table_clutter(root, Vector3(-7.4, 0.0, 19.2), 0.0)
+	# Entry hand-washing sink on North wall left of door (classic Soviet canteen layout)
+	_place_prop(root, "prop_washbasin", Vector3(-15.6, 0.0, 16.45), PI, Vector3(0.78, 1.40, 0.50))
+	_place_prop(root, "prop_pipes", Vector3(-16.6, 0.0, 16.32), PI, Vector3(0.42, 2.80, 0.24))
+	# Dish return / tray side cart neatly tucked in NE corner (clear of North & East doors)
+	_add_static_box(root, Vector3(1.20, 0.84, 0.64), Vector3(-5.4, 0.42, 16.72), m_metal)
+	_add_visual_box(root, Vector3(0.46, 0.02, 0.34), Vector3(-5.65, 0.86, 16.72), m_trim)
+	_add_visual_box(root, Vector3(0.46, 0.02, 0.34), Vector3(-5.10, 0.86, 16.72), m_trim)
+	_add_scattered_papers(root, Vector3(-11.0, 0.0, 24.4), rng, 3)
 
 	# =========================================================================
-	# 3. П-01 · ПРИЁМНЫЙ ОТСЕК (X: -3.82..13.82, Z: 16.18..27.82)
-	# Existing: terminal (2.2,24.5); filing (-2.8/-1.9,27.2); gurney (9.5,24.2); cab (13.2,18.5); locker (13.2,26.8)
+	# 3. П-01 · ПРИЁМНЫЙ ОТСЕК (South Triage & Reception)
+	# Bounds: X -3.82..13.82 | Z 16.18..27.82 | Doors (5,16), (-4,22), (14,22)
+	# Fixed: loc_triage (13.2,26.4), cab_triage records_bin (0.4,27.22)
 	# =========================================================================
-	# Side reception table cleanly beside prop_computer_terminal (never clipping into terminal monitor!)
-	_add_static_box(root, Vector3(1.10, 0.76, 0.74), Vector3(0.85, 0.38, 24.5), m_metal)
-	_add_desk_fan_and_bin(root, Vector3(0.85, 0.76, 24.5), PI, Vector3(-0.82, 0.0, 0.15))
-	# Institutional waiting benches flush against north wall (backrest touching Z = 16.22!)
-	for bx in [7.8, 10.4]:
+	# WEST ZONE: Patient Intake & Security Reception Counter facing North entrance
+	_place_prop(root, "prop_reception_desk", Vector3(1.2, 0.0, 24.8), 0.0, Vector3(2.42, 1.15, 0.86))
+	_place_prop(root, "prop_computer_terminal", Vector3(-0.95, 0.0, 24.85), 0.0, Vector3(1.38, 1.16, 0.76))
+	_place_prop(root, "briefing_seat", Vector3(1.2, 0.0, 25.68), 0.0, Vector3(0.44, 0.90, 0.46))
+	_place_prop(root, "briefing_seat", Vector3(-0.95, 0.0, 25.68), 0.0, Vector3(0.44, 0.90, 0.46))
+	# Patient record filing tower row along South wall behind reception (drawers facing -Z North!)
+	for fx in [-2.9, -2.15, -1.4]:
+		_place_prop(root, "prop_filing_tall", Vector3(fx, 0.0, 27.42), 0.0, Vector3(0.58, 1.72, 0.70))
+	# Institutional wooden waiting benches flush against North wall flanking North door
+	for bx in [-1.5, 1.2, 9.6]:
 		_add_static_box(root, Vector3(2.1, 0.48, 0.54), Vector3(bx, 0.24, 16.54), m_wood)
 		_add_visual_box(root, Vector3(2.1, 0.52, 0.08), Vector3(bx, 0.72, 16.28), m_wood)
-	# Triage nurse bench flush against south wall (glassware on free right/left side at exact y = 0.92)
-	_place_prop(root, "prop_lab_bench", Vector3(6.2, 0.0, 27.36), PI, Vector3(2.1, 0.92, 0.82))
-	_add_lab_glassware_cluster(root, Vector3(6.65, 0.92, 27.36), PI)
-	_add_spare_parts_crate(root, Vector3(-2.6, 0.0, 16.85), -0.18)
-	_add_wall_chalkboard(root, Vector3(5.0, 2.14, 27.78), PI, Vector2(2.3, 1.10))
-	_add_wall_poster(root, Vector3(11.6, 2.16, 27.78), PI, "poster_biohazard", Vector2(0.76, 1.00), 0.02)
+	# EAST ZONE: Screened Emergency Triage Examination Alcove
+	_place_prop(root, "prop_medical_curtain", Vector3(7.2, 0.0, 25.9), PI * 0.5, Vector3(1.66, 1.84, 0.24))
+	_place_prop(root, "prop_medical_curtain", Vector3(9.4, 0.0, 23.8), 0.0, Vector3(1.66, 1.84, 0.24))
+	_place_prop(root, "prop_gurney", Vector3(9.7, 0.0, 26.25), PI * 0.5, Vector3(0.88, 0.95, 1.95))
+	_place_prop(root, "prop_iv_drip", Vector3(11.1, 0.0, 26.85), 0.0, Vector3(0.24, 1.70, 0.24))
+	_add_static_box(root, Vector3(0.68, 0.78, 0.58), Vector3(8.2, 0.39, 27.32), m_metal)
+	_add_crt_monitor_bank(root, Vector3(8.2, 0.78, 27.32), PI, 1, "crt_screen_radar")
+	# Triage washbasin on East wall north of East door
+	_place_prop(root, "prop_washbasin", Vector3(13.54, 0.0, 18.2), PI * 0.5, Vector3(0.78, 1.40, 0.50))
+	_add_wall_chalkboard(root, Vector3(4.0, 2.14, 27.78), PI, Vector2(2.3, 1.10))
+	_add_wall_poster(root, Vector3(11.6, 2.16, 27.78), PI, "poster_biohazard", Vector2(0.76, 1.00), 0.01)
+	_add_scattered_papers(root, Vector3(1.2, 0.0, 23.4), rng, 4)
 
 	# =========================================================================
-	# 4. С-04 · СКЛАД ХИМЗАЩИТЫ (X: 14.18..31.82, Z: 16.18..27.82)
-	# Existing: shelves (19.5/23.5,20.5), (19.5,24.2), (28.5,27.2); desk (24.0,26.2); cab (15.2,27.2) & (31.2,26.5); locker (31.2,22.0)
+	# 4. С-04 · СКЛАД ХИМЗАЩИТЫ (Hazmat & Tool Warehouse)
+	# Bounds: X 14.18..31.82 | Z 16.18..27.82 | Doors (23,16), (14,22)
+	# Fixed: desk_2 (24.2,26.4), loc_warehouse (31.2,22.0), cab_ware_1 (31.22,25.8), cab_ware_2 (15.6,27.22)
 	# =========================================================================
-	_place_prop(root, "prop_shelving_rack", Vector3(27.5, 0.0, 20.5), 0.0, Vector3(1.85, 2.1, 0.65))
-	# Crates placed strictly clear of cab_ware_2 (15.2,27.2), cab_ware_1 (31.2,26.5) & loc_warehouse (31.2,22.0)
-	_add_supply_crate_stack(root, Vector3(17.6, 0.0, 27.2), 0.08, true)
-	_add_supply_crate_stack(root, Vector3(26.1, 0.0, 27.2), -0.12, true)
-	_add_supply_crate_stack(root, Vector3(16.2, 0.0, 16.9), 0.22, true)
-	_add_supply_crate_stack(root, Vector3(28.0, 0.0, 24.0), -0.15, true)
-	_add_spare_parts_crate(root, Vector3(21.4, 0.0, 27.2), 0.06)
-	# Workbench desk_hide at (24.0, 26.2) yaw=0: fan on left, glassware on right (zero overlap!)
-	_add_desk_fan_and_bin(root, Vector3(23.42, 1.02, 26.2), 0.0, Vector3(-0.78, 0.0, 0.20))
-	_add_lab_glassware_cluster(root, Vector3(24.35, 1.02, 26.2), 0.0)
-	_add_wall_poster(root, Vector3(31.78, 2.16, 20.2), -PI * 0.5, "poster_protocol", Vector2(0.76, 1.00), -0.02)
+	# Structured West warehouse storage aisles (clean cover & sightlines, clear of Z=22 traffic lane!)
+	_place_prop(root, "prop_shelving_rack", Vector3(17.6, 0.0, 18.8), 0.0, Vector3(1.85, 2.20, 0.64))
+	_place_prop(root, "prop_shelving_rack", Vector3(19.9, 0.0, 18.8), 0.0, Vector3(1.85, 2.20, 0.64))
+	_place_prop(root, "prop_shelving_rack", Vector3(17.6, 0.0, 24.8), 0.0, Vector3(1.85, 2.20, 0.64))
+	_place_prop(root, "prop_shelving_rack", Vector3(19.9, 0.0, 24.8), 0.0, Vector3(1.85, 2.20, 0.64))
+	_place_prop(root, "prop_shelving_rack", Vector3(28.2, 0.0, 27.26), 0.0, Vector3(1.85, 2.20, 0.64))
+	# NE Chemical Drum Pallet Containment Bay with floor hazard boundary
+	_add_floor_patch(root, Vector3(28.5, 0.0, 18.2), Vector2(5.4, 2.8), 0.0, "hazard", 0.008)
+	_place_prop(root, "prop_pallet_drums", Vector3(27.1, 0.0, 18.2), 0.0, Vector3(1.42, 1.10, 1.05))
+	_place_prop(root, "prop_pallet_drums", Vector3(29.9, 0.0, 18.2), 0.14, Vector3(1.42, 1.10, 1.05))
+	# Supply crate stacks in NW & East corners (authentic warehouse freight!)
+	_add_supply_crate_stack(root, Vector3(15.7, 0.0, 16.9), 0.05, true)
+	_add_supply_crate_stack(root, Vector3(27.8, 0.0, 23.8), -0.10, true)
+	_add_spare_parts_crate(root, Vector3(21.6, 0.0, 27.20), 0.0)
+	# Tool inspection workbench desk_2 (24.2, 26.4, yaw=0): fan on left, clipboard center (right-front drawer loot clear!)
+	_add_desk_fan_and_bin(root, Vector3(23.62, 1.02, 26.52), PI, Vector3(-0.78, 0.0, -0.15))
+	_add_visual_box(root, Vector3(0.32, 0.02, 0.24), Vector3(24.15, 1.03, 26.55), m_paper)
+	_place_prop(root, "prop_pipes", Vector3(31.65, 0.0, 24.0), PI * 0.5, Vector3(0.42, 2.80, 0.24))
+	_add_wall_poster(root, Vector3(31.78, 2.16, 20.2), -PI * 0.5, "poster_protocol", Vector2(0.76, 1.00), -0.01)
 
 	# =========================================================================
-	# 5. Х-01 · ОПЕРАЦИОННАЯ · ИЗОЛЯТОР (X: -31.82..-18.18, Z: 2.18..15.82)
-	# Existing: cage (-30.35,11.8); gurney (-23.0,11.8); bench (-21.5,15.2); desk (-24.0,6.2); cab (-31.2,5.2)
+	# 5. Х-01 · ОПЕРАЦИОННАЯ · ИЗОЛЯТОР (Operating Theater & Holding Cage)
+	# Bounds: X -31.82..-18.18 | Z 2.18..15.82 | Doors (-24.72,2), (-18,9)
+	# Fixed: Holding Cage (-30.35,11.8), desk_3 (-28.4,5.2), cab_surgery (-31.22,7.6)
 	# =========================================================================
+	# Main stainless surgical table centered directly under overhead surgical lamp
+	_place_prop(root, "prop_autopsy_table", Vector3(-23.0, 0.0, 11.8), 0.0, Vector3(0.92, 1.05, 2.10))
 	_add_surgical_lamp_rig(root, Vector3(-23.0, 0.0, 11.8))
-	_add_lab_glassware_cluster(root, Vector3(-21.95, 0.92, 15.2), 0.0)
-	_add_lab_glassware_cluster(root, Vector3(-24.0, 1.02, 6.2), 0.0)
-	# Vital-signs CRT bank flush against south/north wall clear of cage & bench
-	_add_static_box(root, Vector3(1.4, 0.94, 0.68), Vector3(-26.0, 0.47, 15.42), m_metal)
-	_add_crt_monitor_bank(root, Vector3(-26.0, 0.94, 15.42), PI, 2, "crt_screen_radar")
-	_add_spare_parts_crate(root, Vector3(-19.2, 0.0, 15.1), -0.15)
-	_add_wall_poster(root, Vector3(-23.8, 2.16, 15.78), PI, "poster_biohazard", Vector2(0.74, 0.98), 0.02)
+	_place_prop(root, "prop_iv_drip", Vector3(-21.95, 0.0, 12.6), 0.0, Vector3(0.24, 1.70, 0.24))
+	_place_prop(root, "prop_iv_drip", Vector3(-24.05, 0.0, 10.9), 0.4, Vector3(0.24, 1.70, 0.24))
+	# South wall surgical monitoring & sterile prep stations
+	_add_static_box(root, Vector3(1.45, 0.94, 0.68), Vector3(-25.8, 0.47, 15.38), m_metal)
+	_add_crt_monitor_bank(root, Vector3(-25.8, 0.94, 15.38), PI, 2, "crt_screen_radar")
+	_place_prop(root, "prop_lab_bench", Vector3(-21.2, 0.0, 15.22), 0.0, Vector3(2.16, 0.92, 0.82))
+	# North surgical scrub-in sinks & sterile prep alcove (screened cleanly from theater!)
+	_place_prop(root, "prop_washbasin", Vector3(-29.9, 0.0, 2.45), PI, Vector3(0.78, 1.40, 0.50))
+	_place_prop(root, "prop_washbasin", Vector3(-28.4, 0.0, 2.45), PI, Vector3(0.78, 1.40, 0.50))
+	_place_prop(root, "prop_medical_curtain", Vector3(-21.4, 0.0, 5.8), 0.0, Vector3(1.66, 1.84, 0.24))
+	_place_prop(root, "prop_shelving_rack", Vector3(-20.4, 0.0, 2.68), 0.0, Vector3(1.85, 2.20, 0.64))
+	_add_wall_poster(root, Vector3(-21.6, 2.16, 15.78), PI, "poster_biohazard", Vector2(0.74, 0.98), 0.01)
 
 	# =========================================================================
-	# 6. М-02 · ПАТОЛОГОАНАТОМИЯ (X: -31.82..-18.18, Z: -15.82..1.82)
-	# Existing: gurneys (-27.5,-3.5), (-27.5,-8.5); bench (-21.5,-1.2); shelf (-29.0,-15.2); locker (-31.2,-11.5); cab (-31.2,-14.2)
+	# 6. М-02 · ПАТОЛОГОАНАТОМИЯ (Autopsy Morgue)
+	# Bounds: X -31.82..-18.18 | Z -15.82..1.82 | Doors (-24.72,2), (-18,-7) | Vent (-25,-16)
+	# Fixed: pa_morgue (-31.68,-1.6), loc_morgue (-31.2,-10.8), cab_morgue (-31.22,-13.6)
 	# =========================================================================
-	_add_morgue_cold_wall(root, Vector3(-31.38, 0.0, -6.0), PI * 0.5, 3, 3)
-	_add_surgical_lamp_rig(root, Vector3(-27.5, 0.0, -3.5))
-	# Split glassware & diagnostic CRT monitor cleanly on opposite halves of bench (-21.5, -1.2) at exact y = 0.92
-	_add_lab_glassware_cluster(root, Vector3(-21.05, 0.92, -1.2), PI)
-	_add_crt_monitor_bank(root, Vector3(-22.15, 0.92, -1.2), PI, 1, "crt_screen_radar")
-	# Autopsy specimen counter flush against east wall
-	_place_prop(root, "prop_lab_bench", Vector3(-18.65, 0.0, -13.0), -PI * 0.5, Vector3(0.82, 0.92, 2.1))
-	_add_lab_glassware_cluster(root, Vector3(-18.65, 0.92, -12.55), -PI * 0.5)
-	_add_wall_poster(root, Vector3(-26.5, 2.16, -15.78), 0.0, "poster_protocol", Vector2(0.74, 0.98), -0.02)
+	# Stainless 3x3 refrigerated body vault on West wall (clear of pa_morgue at -1.6 & loc_morgue at -10.8!)
+	_add_morgue_cold_wall(root, Vector3(-31.38, 0.0, -5.8), PI * 0.5, 3, 3)
+	# Twin aligned stainless forensic autopsy tables with body bags & overhead surgical lamps
+	_place_prop(root, "prop_autopsy_table", Vector3(-26.8, 0.0, -3.2), PI * 0.5, Vector3(0.92, 1.05, 2.10))
+	_place_prop(root, "prop_corpse_bag", Vector3(-26.8, 0.87, -3.2), PI * 0.5, Vector3.ZERO)
+	_add_surgical_lamp_rig(root, Vector3(-26.8, 0.0, -3.2))
+	_place_prop(root, "prop_autopsy_table", Vector3(-26.8, 0.0, -8.8), PI * 0.5, Vector3(0.92, 1.05, 2.10))
+	_place_prop(root, "prop_corpse_bag", Vector3(-26.8, 0.87, -8.8), PI * 0.5, Vector3.ZERO)
+	_add_surgical_lamp_rig(root, Vector3(-26.8, 0.0, -8.8))
+	# SE forensic specimen bench with glassware + diagnostic CRT; East scrub sink & specimen counter
+	_place_prop(root, "prop_lab_bench", Vector3(-20.8, 0.0, 1.22), 0.0, Vector3(2.16, 0.92, 0.82))
+	_add_lab_glassware_cluster(root, Vector3(-20.25, 0.92, 1.22), PI)
+	_add_crt_monitor_bank(root, Vector3(-21.35, 0.92, 1.22), PI, 1, "crt_screen_radar")
+	_place_prop(root, "prop_washbasin", Vector3(-18.46, 0.0, -11.0), PI * 0.5, Vector3(0.78, 1.40, 0.50))
+	_place_prop(root, "prop_lab_bench", Vector3(-18.62, 0.0, -13.6), PI * 0.5, Vector3(2.16, 0.92, 0.82))
+	_add_lab_glassware_cluster(root, Vector3(-18.62, 0.92, -13.1), -PI * 0.5)
+	# NW formalin & forensic sample shelving (clear of cab_morgue & North vent!)
+	_place_prop(root, "prop_shelving_rack", Vector3(-28.4, 0.0, -15.26), 0.0, Vector3(1.85, 2.20, 0.64))
+	_add_wall_poster(root, Vector3(-21.5, 2.16, -15.78), 0.0, "poster_protocol", Vector2(0.74, 0.98), -0.01)
 
 	# =========================================================================
-	# 7. К-03 · КРИОАРХИВ (X: -31.82..-12.18, Z: -27.82..-16.18)
-	# Existing: terminals (-28.5,-21.5/-24.5); filing (-21/-20.1/-19.2,-27.2); locker (-26.0,-27.2); desk (-22.0,-22.0); shelf (-15.5,-23.0)
+	# 7. К-03 · КРИОАРХИВ (Cryo-Archive & Cold Data Vault)
+	# Bounds: X -31.82..-12.18 | Z -27.82..-16.18 | Doors (-15,-16), (-12,-22) | Vent (-25,-16)
+	# Fixed: desk_4 (-21.8,-21.8), loc_cryo (-27.4,-27.2), cab_cryo (-21.0,-16.75)
 	# =========================================================================
-	_add_server_rack_bank(root, Vector3(-31.42, 0.0, -18.8), PI * 0.5, 2)
-	_add_server_rack_bank(root, Vector3(-23.2, 0.0, -27.42), 0.0, 3)
-	_add_server_rack_bank(root, Vector3(-15.8, 0.0, -27.42), 0.0, 2)
-	_add_bio_cylinder(root, Vector3(-29.8, 0.0, -26.2), true, true)
-	# Desk (-22.0, -22.0): dual green CRT monitors left, spinning desk fan right (both facing +Z into room!)
-	_add_crt_monitor_bank(root, Vector3(-22.25, 1.02, -22.0), 0.0, 2, "crt_screen_green")
-	_add_desk_fan_and_bin(root, Vector3(-21.38, 1.02, -22.0), 0.0, Vector3(-1.35, 0.0, 0.32))
-	_add_spare_parts_crate(root, Vector3(-13.2, 0.0, -17.0), 0.22)
+	# Row of 3 glowing Soviet Cryogenic Specimen Pods along West wall
+	_place_prop(root, "prop_cryo_pod", Vector3(-30.6, 0.0, -18.6), -PI * 0.5, Vector3(1.06, 2.40, 1.06))
+	_place_prop(root, "prop_cryo_pod", Vector3(-30.6, 0.0, -21.6), -PI * 0.5, Vector3(1.06, 2.40, 1.06))
+	_place_prop(root, "prop_cryo_pod", Vector3(-30.6, 0.0, -24.6), -PI * 0.5, Vector3(1.06, 2.40, 1.06))
+	var cryo_glow_l := OmniLight3D.new()
+	cryo_glow_l.position = Vector3(-29.2, 1.45, -21.6)
+	cryo_glow_l.light_color = Color(0.28, 0.84, 0.82)
+	cryo_glow_l.light_energy = 0.85
+	cryo_glow_l.omni_range = 6.2
+	cryo_glow_l.shadow_enabled = false
+	cryo_glow_l.distance_fade_enabled = true
+	cryo_glow_l.distance_fade_begin = 16.0
+	cryo_glow_l.distance_fade_length = 5.0
+	root.add_child(cryo_glow_l)
+	# Cryo-telemetry monitoring desks facing West toward the Cryo-Pods + operator chairs
+	_place_prop(root, "prop_computer_terminal", Vector3(-27.2, 0.0, -20.1), PI * 0.5, Vector3(1.38, 1.16, 0.76))
+	_place_prop(root, "prop_computer_terminal", Vector3(-27.2, 0.0, -23.1), PI * 0.5, Vector3(1.38, 1.16, 0.76))
+	_place_prop(root, "briefing_seat", Vector3(-26.35, 0.0, -20.1), PI * 0.5, Vector3(0.44, 0.90, 0.46))
+	_place_prop(root, "briefing_seat", Vector3(-26.35, 0.0, -23.1), PI * 0.5, Vector3(0.44, 0.90, 0.46))
+	# North Wall Mainframe Tape Servers & Classified Filing Cabinets (ALL drawers facing +Z South!)
+	_add_server_rack_bank(root, Vector3(-24.2, 0.0, -27.42), 0.0, 3)
+	for fx in [-21.2, -20.4, -19.6, -18.8]:
+		_place_prop(root, "prop_filing_tall", Vector3(fx, 0.0, -27.40), PI, Vector3(0.58, 1.72, 0.70))
+	_add_server_rack_bank(root, Vector3(-15.6, 0.0, -27.42), 0.0, 2)
+	# Archivist Analysis Desk desk_4 (-21.8, -21.8, yaw=PI): CRT monitors right, fan left-back (drawer loot (-22.21, -21.44) open!)
+	_add_crt_monitor_bank(root, Vector3(-21.42, 1.02, -21.94), 0.0, 2, "crt_screen_green")
+	_add_desk_fan_and_bin(root, Vector3(-22.36, 1.02, -22.02), 0.0, Vector3(-0.75, 0.0, 0.18))
+	_place_prop(root, "briefing_seat", Vector3(-21.38, 0.0, -20.96), 0.0, Vector3(0.44, 0.90, 0.46))
+	# Cold-archive shelving on SW & NE walls (clear of doors & vent)
+	_place_prop(root, "prop_shelving_rack", Vector3(-28.4, 0.0, -16.66), 0.0, Vector3(1.85, 2.20, 0.64))
+	_place_prop(root, "prop_shelving_rack", Vector3(-12.68, 0.0, -25.4), PI * 0.5, Vector3(1.85, 2.20, 0.64))
+	_add_scattered_papers(root, Vector3(-21.8, 0.0, -20.2), rng, 4)
 
 	# =========================================================================
-	# 8. Ш-00 · СЕВЕРНЫЙ ШЛЮЗ (X: -11.82..11.82, Z: -27.82..-16.18)
-	# Existing: gate (0,-27.65); pipes (±6.5,-27.65); locker (-10.5,-27.2); cab (10.8,-27.2)
+	# 8. Ш-00 · СЕВЕРНЫЙ ШЛЮЗ (Main Evacuation Airlock Bay)
+	# Bounds: X -11.82..11.82 | Z -27.82..-16.18 | Doors (±6,-16), (±12,-22)
+	# Fixed: exit_airlock (0,-27.65), loc_airlock (-10.2,-27.2), cab_airlock (10.2,-27.22)
 	# =========================================================================
-	_add_static_box(root, Vector3(1.6, 0.96, 0.72), Vector3(-4.2, 0.48, -27.42), m_trim)
-	_add_crt_monitor_bank(root, Vector3(-4.2, 0.96, -27.42), 0.0, 2, "crt_screen_green")
-	_add_static_box(root, Vector3(1.6, 0.96, 0.72), Vector3(4.2, 0.48, -27.42), m_trim)
-	_add_crt_monitor_bank(root, Vector3(4.2, 0.96, -27.42), 0.0, 2, "crt_screen_radar")
-	_add_supply_crate_stack(root, Vector3(-8.4, 0.0, -27.2), 0.12, true)
-	_add_supply_crate_stack(root, Vector3(8.4, 0.0, -27.2), -0.14, true)
-	# Suit-up benches flush against south wall (Z = -16.50)
-	_add_static_box(root, Vector3(2.2, 0.48, 0.54), Vector3(-9.2, 0.24, -16.52), m_wood)
-	_add_visual_box(root, Vector3(0.65, 0.08, 0.42), Vector3(-9.6, 0.52, -16.52), m_fab)
-	_add_static_box(root, Vector3(2.2, 0.48, 0.54), Vector3(9.2, 0.24, -16.52), m_wood)
-	_add_visual_box(root, Vector3(0.65, 0.08, 0.42), Vector3(9.5, 0.52, -16.52), m_fab)
+	# Symmetrical Airlock Telemetry Control Consoles & High-Voltage Lock Switchgear flanking Blast Gate
+	_add_static_box(root, Vector3(1.65, 0.94, 0.74), Vector3(-4.4, 0.47, -27.36), m_trim)
+	_add_crt_monitor_bank(root, Vector3(-4.4, 0.94, -27.36), 0.0, 2, "crt_screen_green")
+	_place_prop(root, "briefing_seat", Vector3(-4.4, 0.0, -26.48), 0.0, Vector3(0.44, 0.90, 0.46))
+	_add_static_box(root, Vector3(1.65, 0.94, 0.74), Vector3(4.4, 0.47, -27.36), m_trim)
+	_add_crt_monitor_bank(root, Vector3(4.4, 0.94, -27.36), 0.0, 2, "crt_screen_radar")
+	_place_prop(root, "briefing_seat", Vector3(4.4, 0.0, -26.48), 0.0, Vector3(0.44, 0.90, 0.46))
+	_place_prop(root, "prop_switchgear", Vector3(-7.2, 0.0, -27.38), PI, Vector3(1.18, 2.25, 0.74))
+	_place_prop(root, "prop_switchgear", Vector3(7.2, 0.0, -27.38), PI, Vector3(1.18, 2.25, 0.74))
+	_place_prop(root, "prop_pipes", Vector3(-2.5, 0.0, -27.65), PI, Vector3(0.42, 2.80, 0.24))
+	_place_prop(root, "prop_pipes", Vector3(2.5, 0.0, -27.65), PI, Vector3(0.42, 2.80, 0.24))
+	# South Wall Evacuation Suit-Up Bench & Emergency Kit Shelving
+	_add_static_box(root, Vector3(3.6, 0.48, 0.56), Vector3(0.0, 0.24, -16.54), m_wood)
+	_add_visual_box(root, Vector3(0.68, 0.08, 0.44), Vector3(-1.1, 0.52, -16.54), m_fab)
+	_add_visual_box(root, Vector3(0.68, 0.08, 0.44), Vector3(1.1, 0.52, -16.54), m_fab)
+	_place_prop(root, "prop_shelving_rack", Vector3(-9.6, 0.0, -16.66), 0.0, Vector3(1.85, 2.20, 0.64))
+	_place_prop(root, "prop_shelving_rack", Vector3(9.6, 0.0, -16.66), 0.0, Vector3(1.85, 2.20, 0.64))
 
 	# =========================================================================
-	# 9. Э-380 · ПОДСТАНЦИЯ 380В (X: 12.18..31.82, Z: -27.82..-16.18)
-	# Existing: gen (30.9,-22); locker (19.5,-27.2); pa (24.0,-27.68); cab (31.2,-17.8); barrels (29.8/28.8,-26.2)
+	# 9. Э-380 · ПОДСТАНЦИЯ 380В (High-Voltage Power Substation)
+	# Bounds: X 12.18..31.82 | Z -27.82..-16.18 | Doors (12,-22), (15,-16) | Vent (25,-16)
+	# Fixed: generator_panel (30.9,-22), monster_spawn (22.5,-21.5), loc_gen (19.4,-27.2), pa_gen (22.0,-27.68), cab_gen (31.22,-18.0)
 	# =========================================================================
-	_add_transformer_coil_unit(root, Vector3(16.4, 0.0, -27.15), 0.0)
-	_add_transformer_coil_unit(root, Vector3(26.4, 0.0, -27.15), 0.0)
-	_add_transformer_coil_unit(root, Vector3(25.6, 0.0, -16.82), PI)
-	_add_server_rack_bank(root, Vector3(13.2, 0.0, -27.42), 0.0, 1)
-	_add_supply_crate_stack(root, Vector3(28.4, 0.0, -16.9), -0.15, true)
-	_add_spare_parts_crate(root, Vector3(21.5, 0.0, -27.2), 0.14)
-	_add_wall_poster(root, Vector3(22.2, 2.16, -27.78), 0.0, "poster_vent_map", Vector2(0.82, 1.04), 0.01)
+	# North Wall High-Voltage Switchgear & Copper Transformer Line
+	_place_prop(root, "prop_switchgear", Vector3(13.8, 0.0, -27.38), PI, Vector3(1.18, 2.25, 0.74))
+	_add_transformer_coil_unit(root, Vector3(16.6, 0.0, -27.10), 0.0)
+	_place_prop(root, "prop_switchgear", Vector3(24.2, 0.0, -27.38), PI, Vector3(1.18, 2.25, 0.74))
+	_add_transformer_coil_unit(root, Vector3(26.8, 0.0, -27.10), 0.0)
+	# NE Insulator Oil Drum Pallet & East Generator Riser Pipes
+	_place_prop(root, "prop_pallet_drums", Vector3(29.8, 0.0, -26.4), 0.0, Vector3(1.42, 1.10, 1.05))
+	_place_prop(root, "prop_pipes", Vector3(31.65, 0.0, -20.2), PI * 0.5, Vector3(0.42, 2.80, 0.24))
+	_place_prop(root, "prop_pipes", Vector3(31.65, 0.0, -23.8), PI * 0.5, Vector3(0.42, 2.80, 0.24))
+	# South Wall Spare Fuse Rack, Parts Crate & Auxiliary Transformer (clear of Vent at X=25)
+	_place_prop(root, "prop_shelving_rack", Vector3(19.6, 0.0, -16.68), 0.0, Vector3(1.85, 2.20, 0.64))
+	_add_spare_parts_crate(root, Vector3(21.9, 0.0, -16.85), 0.0)
+	_add_transformer_coil_unit(root, Vector3(28.4, 0.0, -16.85), PI)
+	_add_wall_poster(root, Vector3(29.6, 2.18, -27.78), 0.0, "poster_vent_map", Vector2(0.82, 1.04), 0.0)
 
 	# =========================================================================
-	# 10. О-01 · ПОСТ ОХРАНЫ (X: 18.18..31.82, Z: -15.82..-0.18) — FNAF 3 OFFICE HOMAGE
-	# Existing: terminals (22.5,-4.5), (25.5,-4.5); desk (24.5,-13.5); shelf (21.5,-15.2); safe (31.1,-8); locker (31.2,-3)
+	# 10. О-01 · ПОСТ ОХРАНЫ (Security Command & Safe Room — FNAF 3 Office!)
+	# Bounds: X 18.18..31.82 | Z -15.82..-0.18 | Doors (18,-8), (25,0) | Vent (25,-16)
+	# Fixed: safe_wall (31.1,-8), desk_5 (21.4,-12.8), loc_sec (31.2,-3.2), cab_sec_1 (31.22,-14.4), cab_sec_2 (19.4,-15.22)
 	# =========================================================================
-	# Desk (24.5,-13.5): dual glowing CCTV CRT monitors left, spinning cage fan right (both facing +Z!)
-	_add_crt_monitor_bank(root, Vector3(24.20, 1.02, -13.5), 0.0, 2, "crt_screen_green")
-	_add_desk_fan_and_bin(root, Vector3(25.08, 1.02, -13.5), 0.0, Vector3(-1.38, 0.0, 0.32))
-	_add_spare_parts_crate(root, Vector3(19.2, 0.0, -1.1), 0.25)
-	_add_server_rack_bank(root, Vector3(27.8, 0.0, -15.42), 0.0, 2)
-	# Chalkboard cleanly centered at y = 2.02 (clear below wall vent at y = 2.94 -> moved vent to x = 21.5!)
-	_add_wall_chalkboard(root, Vector3(24.5, 2.02, -15.78), 0.0, Vector2(2.3, 1.08))
-	_add_scattered_papers(root, Vector3(24.0, 0.0, -6.2), rng, 5)
+	# Shift Commander's Desk desk_5 (21.4, -12.8, yaw=PI): CRT bank right, spinning fan left-back (drawer loot open!)
+	_add_crt_monitor_bank(root, Vector3(21.78, 1.02, -12.94), 0.0, 2, "crt_screen_green")
+	_add_desk_fan_and_bin(root, Vector3(20.84, 1.02, -13.02), 0.0, Vector3(-0.75, 0.0, 0.18))
+	_place_prop(root, "briefing_seat", Vector3(21.82, 0.0, -11.96), 0.0, Vector3(0.44, 0.90, 0.46))
+	# South CCTV Observation Monitoring Console facing past screens into Decontamination window!
+	_place_prop(root, "prop_computer_terminal", Vector3(20.6, 0.0, -1.15), 0.0, Vector3(1.38, 1.16, 0.76))
+	_place_prop(root, "prop_computer_terminal", Vector3(22.25, 0.0, -1.15), 0.0, Vector3(1.38, 1.16, 0.76))
+	_place_prop(root, "briefing_seat", Vector3(20.6, 0.0, -2.02), PI, Vector3(0.44, 0.90, 0.46))
+	_place_prop(root, "briefing_seat", Vector3(22.25, 0.0, -2.02), PI, Vector3(0.44, 0.90, 0.46))
+	# North & East Security Infrastructure (DVR tape servers, classified dossiers, gear rack, spare camera box)
+	_place_prop(root, "prop_shelving_rack", Vector3(21.8, 0.0, -15.26), 0.0, Vector3(1.85, 2.20, 0.64))
+	_add_server_rack_bank(root, Vector3(28.2, 0.0, -15.42), 0.0, 2)
+	_place_prop(root, "prop_filing_tall", Vector3(31.42, 0.0, -11.4), PI * 0.5, Vector3(0.58, 1.72, 0.70))
+	_place_prop(root, "prop_filing_tall", Vector3(31.42, 0.0, -12.2), PI * 0.5, Vector3(0.58, 1.72, 0.70))
+	_add_spare_parts_crate(root, Vector3(29.8, 0.0, -1.0), 0.0)
+	_add_wall_chalkboard(root, Vector3(18.22, 2.08, -12.4), PI * 0.5, Vector2(2.2, 1.08))
+	_add_scattered_papers(root, Vector3(23.0, 0.0, -4.2), rng, 4)
 
 	# =========================================================================
-	# 11. Д-02 · САНПРОПУСКНИК (X: 18.18..31.82, Z: 0.18..15.82)
-	# Existing: curtains (23/27.5,4.5), (23,11.5); pipes (31.65,4.5/11.5); cab (31.2,14.5); shelf (28.5,15.2)
+	# 11. Д-02 · САНПРОПУСКНИК (Decontamination Showers & Scrub Block)
+	# Bounds: X 18.18..31.82 | Z 0.18..15.82 | Doors (25,0), (18,8)
+	# Fixed: cab_decon med_cart (31.22,13.8)
 	# =========================================================================
-	# 4 decontamination shower stalls mounted FLUSH against north (Z = 0.56) & south (Z = 15.44) walls!
-	_add_decon_shower_stall(root, Vector3(21.4, 0.0, 0.56), 0.0)
-	_add_decon_shower_stall(root, Vector3(28.2, 0.0, 0.56), 0.0)
-	_add_decon_shower_stall(root, Vector3(21.4, 0.0, 15.44), PI)
-	_add_decon_shower_stall(root, Vector3(24.6, 0.0, 15.44), PI)
-	# Stainless scrub-sink counter flush against east wall between pipes (Z = 6.2..9.8)
-	_add_static_box(root, Vector3(0.76, 0.92, 3.4), Vector3(31.42, 0.46, 8.0), m_metal)
-	for sz in [6.9, 8.0, 9.1]:
-		_add_visual_box(root, Vector3(0.52, 0.08, 0.64), Vector3(31.40, 0.95, sz), m_cer)
-	_add_supply_crate_stack(root, Vector3(19.4, 0.0, 15.1), 0.15, true)
-	_add_floor_patch(root, Vector3(21.4, 0.0, 1.4), Vector2(1.9, 1.7), 0.3, "wet_puddle", 0.007)
-	_add_floor_patch(root, Vector3(24.6, 0.0, 14.4), Vector2(2.1, 1.8), -0.4, "wet_puddle", 0.007)
+	# North & South aligned Decontamination Shower Stalls WITH proper cubicle divider curtains!
+	_add_decon_shower_stall(root, Vector3(20.4, 0.0, 0.56), 0.0)
+	_place_prop(root, "prop_medical_curtain", Vector3(21.6, 0.0, 1.35), PI * 0.5, Vector3(1.66, 1.84, 0.24))
+	_add_decon_shower_stall(root, Vector3(22.8, 0.0, 0.56), 0.0)
+	_place_prop(root, "prop_medical_curtain", Vector3(27.2, 0.0, 1.35), PI * 0.5, Vector3(1.66, 1.84, 0.24))
+	_add_decon_shower_stall(root, Vector3(28.4, 0.0, 0.56), 0.0)
+	_add_decon_shower_stall(root, Vector3(20.4, 0.0, 15.44), PI)
+	_place_prop(root, "prop_medical_curtain", Vector3(21.6, 0.0, 14.65), PI * 0.5, Vector3(1.66, 1.84, 0.24))
+	_add_decon_shower_stall(root, Vector3(22.8, 0.0, 15.44), PI)
+	# East Wall Institutional Scrub-Basin Bank flanked by plumbing risers
+	for wz in [5.8, 7.6, 9.4]:
+		_place_prop(root, "prop_washbasin", Vector3(31.54, 0.0, wz), PI * 0.5, Vector3(0.78, 1.40, 0.50))
+	_place_prop(root, "prop_pipes", Vector3(31.65, 0.0, 4.2), PI * 0.5, Vector3(0.42, 2.80, 0.24))
+	_place_prop(root, "prop_pipes", Vector3(31.65, 0.0, 11.0), PI * 0.5, Vector3(0.42, 2.80, 0.24))
+	# SE Dry Changing & Clean-Gear Alcove
+	_place_prop(root, "prop_shelving_rack", Vector3(27.8, 0.0, 15.26), 0.0, Vector3(1.85, 2.20, 0.64))
+	_add_static_box(root, Vector3(2.2, 0.48, 0.54), Vector3(27.8, 0.24, 12.6), m_wood)
+	_add_visual_box(root, Vector3(0.65, 0.08, 0.42), Vector3(27.3, 0.52, 12.6), m_fab)
+	_add_floor_patch(root, Vector3(21.6, 0.0, 2.2), Vector2(2.2, 1.8), 0.2, "wet_puddle", 0.007)
+	_add_floor_patch(root, Vector3(21.6, 0.0, 13.8), Vector2(2.2, 1.8), -0.3, "wet_puddle", 0.007)
 
 	# =========================================================================
-	# 12. Ц-07 · БИОЛАБОРАТОРИЯ (X: -9.82..-0.18, Z: -8.82..8.82)
-	# Existing: benches (-6.2,±4.5); bio-cyls (-8.6,±4.5), (-1.4,6.8); cab (-9.2,-8.2); locker (-1.0,-8.2)
+	# 12. Ц-07 · БИОЛАБОРАТОРИЯ (Central Bio-Containment Lab — Listener-07 Origin)
+	# Bounds: X -9.82..-0.18 | Z -8.82..8.82 | Doors (-10,0), (-5,-9), (0,0) | Vent (-5,9)
+	# Fixed: loc_biolab (-1.2,-8.2), cab_biolab (-8.6,-8.22)
 	# =========================================================================
-	_add_lab_glassware_cluster(root, Vector3(-6.65, 0.92, -4.5), 0.0)
-	_add_lab_glassware_cluster(root, Vector3(-6.65, 0.92, 4.5), 0.0)
-	# Symmetrical 4th bio-cylinder completely clear of loc_biolab (-1.0, -8.2) and doorway (0, 0)
-	_add_bio_cylinder(root, Vector3(-1.4, 0.0, -4.5), false, true)
-	_add_static_box(root, Vector3(1.5, 0.94, 0.72), Vector3(-8.4, 0.47, 8.38), m_metal)
-	_add_crt_monitor_bank(root, Vector3(-8.4, 0.94, 8.38), PI, 2, "crt_screen_radar")
-	_add_wall_chalkboard(root, Vector3(-9.78, 2.12, -5.2), PI * 0.5, Vector2(2.1, 1.10))
-	_add_spare_parts_crate(root, Vector3(-8.9, 0.0, 2.2), 0.25)
+	# Four symmetrical Glowing Bio-Containment Specimen Cylinders framing the lab
+	_add_bio_cylinder(root, Vector3(-8.7, 0.0, -4.4), true, true)
+	_add_bio_cylinder(root, Vector3(-8.7, 0.0,  4.4), false, true)
+	_add_bio_cylinder(root, Vector3(-1.3, 0.0, -4.4), false, true)
+	_add_bio_cylinder(root, Vector3(-1.3, 0.0,  4.4), true, true)
+	# Paired North & South Specimen Research Benches with microscopes & glowing reagent flasks
+	_place_prop(root, "prop_lab_bench", Vector3(-6.2, 0.0, -5.2), 0.0, Vector3(2.16, 0.92, 0.82))
+	_add_lab_glassware_cluster(root, Vector3(-6.65, 0.92, -5.2), 0.0)
+	_place_prop(root, "prop_lab_bench", Vector3(-6.2, 0.0, 5.2), PI, Vector3(2.16, 0.92, 0.82))
+	_add_lab_glassware_cluster(root, Vector3(-5.75, 0.92, 5.2), PI)
+	# SW Bio-Telemetry Console & SE Lab Scrub Washbasin (completely clear of center & A* test lanes!)
+	_add_static_box(root, Vector3(1.5, 0.94, 0.72), Vector3(-8.2, 0.47, 8.36), m_metal)
+	_add_crt_monitor_bank(root, Vector3(-8.2, 0.94, 8.36), PI, 2, "crt_screen_radar")
+	_place_prop(root, "prop_washbasin", Vector3(-0.46, 0.0, 7.2), PI * 0.5, Vector3(0.78, 1.40, 0.50))
+	_add_wall_chalkboard(root, Vector3(-9.78, 2.12, -5.8), PI * 0.5, Vector2(2.1, 1.10))
+	_add_scattered_papers(root, Vector3(-4.2, 0.0, -3.6), rng, 4)
 
 	# =========================================================================
-	# 13. Ц-08 · АРХИВ НАБЛЮДЕНИЙ (X: 0.18..9.82, Z: -8.82..8.82)
-	# Existing: terminal (5.2,3.8); desk (5.2,-4.5); bench (6.2,-7.8); shelf (3.0,-8.2); filing (9.2,-6.2/-5.2); cab (9.2,8.2)
+	# 13. Ц-08 · АРХИВ НАБЛЮДЕНИЙ (Observation & Project Archive)
+	# Bounds: X 0.18..9.82 | Z -8.82..8.82 | Doors (0,0), (10,0), (5,9)
+	# Fixed: desk_6 (4.8,-4.6), pa_obs (9.68,3.4), cab_obs (8.4,8.22)
 	# =========================================================================
-	# Director's desk (5.2,-4.5): CRT monitors left, spinning cage fan right (zero overlap!)
-	_add_crt_monitor_bank(root, Vector3(4.82, 1.02, -4.5), 0.0, 2, "crt_screen_green")
-	_add_desk_fan_and_bin(root, Vector3(5.68, 1.02, -4.5), 0.0, Vector3(-1.35, 0.0, 0.32))
-	# Server rack flush against east wall (clear of shelf, filing & doorway at (10,0))
-	_add_server_rack_bank(root, Vector3(9.42, 0.0, -2.2), -PI * 0.5, 2)
-	_add_spare_parts_crate(root, Vector3(8.9, 0.0, 2.2), -0.20)
-	_add_wall_chalkboard(root, Vector3(0.22, 2.12, 4.5), PI * 0.5, Vector2(2.3, 1.12))
-	_add_wall_poster(root, Vector3(9.78, 2.16, 4.8), -PI * 0.5, "poster_vent_map", Vector2(0.76, 1.00), 0.02)
-	_add_scattered_papers(root, Vector3(5.2, 0.0, 2.2), rng, 5)
+	# Director's Executive Desk desk_6 (4.8, -4.6, yaw=PI): CRT monitors right, fan left-back (drawer open!)
+	_add_crt_monitor_bank(root, Vector3(5.18, 1.02, -4.74), 0.0, 2, "crt_screen_green")
+	_add_desk_fan_and_bin(root, Vector3(4.24, 1.02, -4.82), 0.0, Vector3(-0.75, 0.0, 0.18))
+	_place_prop(root, "briefing_seat", Vector3(5.22, 0.0, -3.76), 0.0, Vector3(0.44, 0.90, 0.46))
+	# North Wall Archive: tape binders shelf NW + 3 tall dossier cabinets NE (facing +Z South!)
+	_place_prop(root, "prop_shelving_rack", Vector3(2.4, 0.0, -8.26), 0.0, Vector3(1.85, 2.20, 0.64))
+	for fx in [7.2, 8.0, 8.8]:
+		_place_prop(root, "prop_filing_tall", Vector3(fx, 0.0, -8.40), PI, Vector3(0.58, 1.72, 0.70))
+	# East Wall Tape Mainframe Server Rack (north of East door)
+	_add_server_rack_bank(root, Vector3(9.42, 0.0, -3.4), -PI * 0.5, 2)
+	# South-West Audio Listening Terminal Station + Acoustic Chalkboard + Archive Shelf
+	_place_prop(root, "prop_computer_terminal", Vector3(0.76, 0.0, 4.6), -PI * 0.5, Vector3(1.38, 1.16, 0.76))
+	_place_prop(root, "briefing_seat", Vector3(1.66, 0.0, 4.6), PI * 0.5, Vector3(0.44, 0.90, 0.46))
+	_add_wall_chalkboard(root, Vector3(0.22, 2.18, 4.6), PI * 0.5, Vector2(2.3, 1.06))
+	_place_prop(root, "prop_shelving_rack", Vector3(1.8, 0.0, 8.26), 0.0, Vector3(1.85, 2.20, 0.64))
+	_add_wall_poster(root, Vector3(9.78, 2.16, 5.2), -PI * 0.5, "poster_vent_map", Vector2(0.76, 1.00), 0.01)
+	_add_scattered_papers(root, Vector3(4.8, 0.0, -2.6), rng, 5)
+	_add_scattered_papers(root, Vector3(2.6, 0.0, 4.6), rng, 4)
 
 	# =========================================================================
-	# 14. КОЛЬЦЕВЫЕ ГАЛЕРЕИ (Grand Ring Corridors — wall fire boxes, tucked corner crates, papers)
+	# 14. КОЛЬЦЕВЫЕ ГАЛЕРЕИ (Grand Ring Galleries — Clean Checkpoints & Transit Alcoves)
+	# Fixed: desk_7 West Ring Checkpoint (-10.82,-4.2), loc_ring_s (1.2,15.2), cab_ring_e (17.22,12.6)
 	# =========================================================================
-	_add_supply_crate_stack(root, Vector3(-16.8, 0.0, -15.1), 0.08, true)
-	_add_supply_crate_stack(root, Vector3(16.8, 0.0, 15.1), -0.12, true)
-	_add_spare_parts_crate(root, Vector3(-9.2, 0.0, -9.85), 0.10)
-	_add_spare_parts_crate(root, Vector3(9.2, 0.0, 9.85), -0.14)
-	_add_scattered_papers(root, Vector3(-14.8, 0.0, 3.5), rng, 5)
-	_add_scattered_papers(root, Vector3(14.8, 0.0, -2.5), rng, 5)
+	# West Ring Checkpoint chair & desk manifest (tucked against Bio-Lab outer wall, keeping corridor clear!)
+	_place_prop(root, "briefing_seat", Vector3(-11.62, 0.0, -3.7), -PI * 0.5, Vector3(0.44, 0.90, 0.46))
+	_add_visual_box(root, Vector3(0.24, 0.02, 0.32), Vector3(-10.82, 1.03, -3.72), m_paper)
+	# Evacuation stretchers parked neatly parallel flush against corridor walls (never sideways in traffic!)
+	_place_prop(root, "prop_gurney", Vector3(-17.22, 0.0, 4.2), 0.0, Vector3(0.88, 0.95, 1.95))
+	_place_prop(root, "prop_gurney", Vector3(-1.6, 0.0, -9.76), PI * 0.5, Vector3(0.88, 0.95, 1.95))
+	# North Ring emergency utility rack & corridor transit benches along South Ring
+	_place_prop(root, "prop_shelving_rack", Vector3(5.8, 0.0, -9.68), 0.0, Vector3(1.85, 2.20, 0.64))
+	for sbx in [-15.8, 9.4]:
+		_add_static_box(root, Vector3(2.1, 0.48, 0.54), Vector3(sbx, 0.24, 15.46), m_wood)
+		_add_visual_box(root, Vector3(2.1, 0.52, 0.08), Vector3(sbx, 0.72, 15.72), m_wood)
+	# Dead-corner emergency crate stacks & pipe clusters (strictly clear of all pillars & doors)
+	_add_supply_crate_stack(root, Vector3(-16.6, 0.0, -14.9), 0.06, true)
+	_add_supply_crate_stack(root, Vector3(16.6, 0.0, 14.9), -0.08, true)
+	_place_prop(root, "prop_pipes", Vector3(-17.65, 0.0, -12.8), -PI * 0.5, Vector3(0.42, 2.80, 0.24))
+	_place_prop(root, "prop_pipes", Vector3(17.65, 0.0, -12.8), PI * 0.5, Vector3(0.42, 2.80, 0.24))
+	_add_scattered_papers(root, Vector3(-14.8, 0.0, 3.5), rng, 4)
+	_add_scattered_papers(root, Vector3(14.8, 0.0, -2.5), rng, 4)
 	_add_scattered_papers(root, Vector3(-1.5, 0.0, -12.6), rng, 4)
 	_add_scattered_papers(root, Vector3(2.5, 0.0, 12.6), rng, 4)
 	# Wall-mounted red industrial emergency fire-hose / alarm cabinets along Ring corridors
-	var m_red := AssetLibrary.get_world_material("emissive_red")
 	var fire_boxes := [
 		[Vector3(-17.78, 1.68, 0.0), PI * 0.5],
 		[Vector3(17.78, 1.68, 0.0), -PI * 0.5],
 		[Vector3(0.0, 1.68, -15.78), 0.0],
-		[Vector3(-4.0, 1.68, 15.78), PI],
+		[Vector3(-3.8, 1.68, 15.78), PI],
 	]
 	for fb in fire_boxes:
 		var fbh := Node3D.new()
@@ -1995,6 +2161,14 @@ static func _furnish_all_14_sectors_thematically(root: Node3D, rng: RandomNumber
 		root.add_child(fbh)
 		_add_visual_box(fbh, Vector3(0.54, 0.68, 0.18), Vector3(0.0, 0.0, 0.08), m_trim)
 		_add_visual_box(fbh, Vector3(0.42, 0.24, 0.03), Vector3(0.0, 0.14, 0.17), m_red)
+
+
+static func _shuffle_supplies(items: Array, rng: RandomNumberGenerator) -> void:
+	for i in range(items.size()-1,0,-1):
+		var j := rng.randi_range(0,i)
+		var swap: Variant = items[i]
+		items[i] = items[j]
+		items[j] = swap
 
 
 static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
@@ -2031,7 +2205,15 @@ static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 	# 1. Outer Concrete Perimeter (-32..+32, -28..+28) split by wing sector material
 	# North Perimeter (Z = -28): Cryo (surgical), Airlock (industrial), Substation (industrial)
 	_add_solid_wall(root, Vector2(-32, -28), Vector2(-12, -28), m_surg, wall_segs)
-	_add_solid_wall(root, Vector2(-12, -28), Vector2(32, -28), m_ind, wall_segs)
+	_add_solid_wall(root, Vector2(-12, -28), Vector2(-1.2, -28), m_ind, wall_segs)
+	_add_solid_wall(root, Vector2(1.2, -28), Vector2(32, -28), m_ind, wall_segs)
+	_add_static_box(root, Vector3(2.4, WALL_H - 2.8, 0.36), Vector3(0, (WALL_H + 2.8) / 2, -28), m_ind)
+	var route := Node3D.new()
+	route.name = "EscapeRoute"
+	root.add_child(route)
+	_build_escape_route(route)
+	_bake_static_boxes(route)
+	route.hide()
 	# East Perimeter (X = +32): Substation (industrial), Security & Decon (teal), Warehouse (industrial)
 	_add_solid_wall(root, Vector2(32, -28), Vector2(32, -16), m_ind, wall_segs)
 	_add_solid_wall(root, Vector2(32, -16), Vector2(32, 16), m_teal, wall_segs)
@@ -2214,13 +2396,13 @@ static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 		"is_locked": false
 	}
 
-	# --- 4 WALL PA INTERCOM LURE STATIONS (triggers distant siren in opposite wing!) ---
+	# --- 4 WALL PA INTERCOM LURE STATIONS (ALL buttons facing into room, zero obstructions!) ---
 	var pa_stations: Dictionary = {}
 	var pa_specs := [
-		["pa_canteen", Vector3(-11.0, 1.25, 27.68), PI, Vector3(25.0, 1.5, -22.0), "Энергоблок / Substation"],
-		["pa_morgue", Vector3(-31.68, 1.25, -7.0), -PI * 0.5, Vector3(24.0, 1.5, 22.0), "Склад / Warehouse"],
-		["pa_gen", Vector3(24.0, 1.25, -27.68), 0.0, Vector3(-25.0, 1.5, -7.0), "Морг / Morgue"],
-		["pa_obs", Vector3(9.68, 1.25, 3.5), PI * 0.5, Vector3(-11.0, 1.5, 22.0), "Столовая / Canteen"],
+		["pa_canteen", Vector3(-13.6, 1.25, 27.68), 0.0, Vector3(25.0, 1.5, -22.0), "Энергоблок / Substation"],
+		["pa_morgue", Vector3(-31.68, 1.25, -1.6), -PI * 0.5, Vector3(24.0, 1.5, 22.0), "Склад / Warehouse"],
+		["pa_gen", Vector3(22.0, 1.25, -27.68), PI, Vector3(-25.0, 1.5, -7.0), "Морг / Morgue"],
+		["pa_obs", Vector3(9.68, 1.25, 3.4), PI * 0.5, Vector3(-11.0, 1.5, 22.0), "Столовая / Canteen"],
 	]
 	for ps in pa_specs:
 		var paid: String = ps[0]
@@ -2251,19 +2433,19 @@ static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 			"cooldown": 0.0
 		}
 
-	# --- 10 METAL HIDING LOCKERS ---
+	# --- 10 METAL HIDING LOCKERS (logically zoned across wings, zero wall/prop collisions) ---
 	var lockers: Dictionary = {}
 	var locker_specs := [
-		["loc_ward", Vector3(-31.2, 0, 23.5), -PI * 0.5],
-		["loc_triage", Vector3(13.2, 0, 26.8), PI * 0.5],
+		["loc_ward", Vector3(-31.2, 0, 23.8), -PI * 0.5],
+		["loc_triage", Vector3(13.2, 0, 26.4), PI * 0.5],
 		["loc_warehouse", Vector3(31.2, 0, 22.0), PI * 0.5],
-		["loc_morgue", Vector3(-31.2, 0, -11.5), -PI * 0.5],
-		["loc_cryo", Vector3(-26.0, 0, -27.2), PI],
-		["loc_airlock", Vector3(-10.5, 0, -27.2), PI],
-		["loc_gen", Vector3(19.5, 0, -27.2), PI],
-		["loc_sec", Vector3(31.2, 0, -3.0), PI * 0.5],
-		["loc_biolab", Vector3(-1.0, 0, -8.2), PI],
-		["loc_ring_s", Vector3(2.5, 0, 15.2), 0.0],
+		["loc_morgue", Vector3(-31.2, 0, -10.8), -PI * 0.5],
+		["loc_cryo", Vector3(-27.4, 0, -27.2), PI],
+		["loc_airlock", Vector3(-10.2, 0, -27.2), PI],
+		["loc_gen", Vector3(19.4, 0, -27.2), PI],
+		["loc_sec", Vector3(31.2, 0, -3.2), PI * 0.5],
+		["loc_biolab", Vector3(-1.2, 0, -8.2), PI],
+		["loc_ring_s", Vector3(1.2, 0, 15.2), 0.0],
 	]
 	for sp in locker_specs:
 		var lid: String = sp[0]
@@ -2298,21 +2480,24 @@ static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 			"occupied": false
 		}
 
-	# --- 8 UNDER-TABLE HIDING DESKS (plus crawl_boxes from vents!) ---
+	# --- 8 UNDER-TABLE HIDING & SEARCHABLE DESKS (plus crawl_boxes from vents!) ---
 	var hide_desks: Array[AABB] = []
 	for cb in crawl_boxes:
 		hide_desks.append(cb)
 
 	var desk_specs := [
-		[Vector3(-13.2, 0, 22.0), 0.0],       # Canteen dining table
-		[Vector3(-8.2, 0, 24.5), PI * 0.5],   # Canteen dining table 2
-		[Vector3(24.0, 0, 26.2), 0.0],        # Warehouse workbench
-		[Vector3(-24.0, 0, 6.2), 0.0],        # Surgery prep table
-		[Vector3(-22.0, 0, -22.0), PI],       # Cryo-Archive desk
-		[Vector3(24.5, 0, -13.5), PI],        # Security Command desk
-		[Vector3(5.2, 0, -4.5), 0.0],         # Director's Observation desk
-		[Vector3(-14.2, 0, -2.5), PI * 0.5],  # West Ring corridor desk
+		[Vector3(-14.2, 0, 19.2), 0.0],        # Canteen West dining table
+		[Vector3(-7.4, 0, 19.2), 0.0],         # Canteen East dining table
+		[Vector3(24.2, 0, 26.4), 0.0],         # Warehouse tool inspection workbench
+		[Vector3(-28.4, 0, 5.2), -PI * 0.5],   # Operating Theater surgical prep table
+		[Vector3(-21.8, 0, -21.8), PI],        # Cryo-Archive archivist analysis desk
+		[Vector3(21.4, 0, -12.8), PI],         # Security Shift Commander desk
+		[Vector3(4.8, 0, -4.6), PI],           # Director's Observation Archive desk
+		[Vector3(-10.82, 0, -4.2), PI * 0.5],  # West Ring Security Checkpoint desk
 	]
+	var cabinets: Dictionary = {}
+	var desk_loot := ["bottle","bottle","battery","medkit","flare","syringe","battery","flare"]
+	_shuffle_supplies(desk_loot, rng)
 	for ds in desk_specs:
 		var dpos: Vector3 = ds[0]
 		var dyaw: float = ds[1]
@@ -2322,17 +2507,38 @@ static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 		root.add_child(dinst)
 		var top_sb := _add_static_box(root, Vector3(1.9, 0.08, 0.96), dpos + Vector3(0, 0.98, 0), AssetLibrary.get_world_material("wood"))
 		top_sb.rotation.y = dyaw
+		# Narrow legs keep the space under the desktop usable as cover.
+		for x in [-.86,.86]:
+			for z in [-.39,.39]:
+				_add_collider_box(top_sb,Vector3(.075,.94,.075),Vector3(x,-.51,z))
+		var desk_id := "desk_%d" % cabinets.size()
+		top_sb.set_meta("interact_type", "cabinet")
+		top_sb.set_meta("cabinet_id", desk_id)
+		var tray := Node3D.new()
+		top_sb.add_child(tray)
+		tray.position = Vector3(.41,-.086,-.418)
+		var front := _add_visual_box(tray, Vector3(.74,.088,.136),Vector3.ZERO,AssetLibrary.get_world_material("metal"))
+		front.remove_meta("batch_box")
+		front.set_meta("no_batch",true)
+		var handle := _add_visual_box(tray, Vector3(.23,.022,.05),Vector3(0,0,-.091),AssetLibrary.get_world_material("hazard"))
+		handle.remove_meta("batch_box")
+		handle.set_meta("no_batch",true)
+		cabinets[desk_id] = {
+			"id": desk_id, "node": dinst, "drawer_pivot": tray,
+			"is_open": false, "loot_item": desk_loot[cabinets.size()],
+			"item_spawn_pos": dpos + Vector3(.41,1.04,-.36).rotated(Vector3.UP,dyaw)
+		}
 		hide_desks.append(AABB(dpos - Vector3(1.0, 0.0, 1.0), Vector3(2.0, 1.15, 2.0)))
 
 	# --- SOUND HAZARDS: 6 BROKEN GLASS PATCHES & 5 SQUEAKY WHEELCHAIRS ---
 	var glass_hazards: Array[Dictionary] = []
 	var glass_positions := [
-		Vector3(-11.0, 0.0, 19.2),  # Canteen entrance
-		Vector3(-22.5, 0.0, 8.8),   # Operating Theater floor
-		Vector3(-14.0, 0.0, 6.5),   # West Ring Gallery
-		Vector3(-5.0, 0.0, -2.0),   # Bio-Lab center
-		Vector3(23.5, 0.0, 8.0),    # Decontamination Showers
-		Vector3(16.0, 0.0, -20.5),  # Power Substation doorway
+		Vector3(-11.0, 0.0, 18.6),  # Canteen entrance dropped glassware
+		Vector3(-21.8, 0.0, 8.8),   # Operating Theater floor
+		Vector3(-14.8, 0.0, 6.8),   # West Ring Gallery
+		Vector3(-5.8, 0.0, -2.4),   # Bio-Lab shattered culture flask
+		Vector3(23.5, 0.0, 7.8),    # Decontamination Showers
+		Vector3(16.4, 0.0, -20.2),  # Power Substation doorway
 	]
 	for gp in glass_positions:
 		_place_prop(root, "prop_glass_shards", gp, rng.randf_range(0.0, TAU))
@@ -2340,45 +2546,33 @@ static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 
 	var wheelchair_hazards: Array[Dictionary] = []
 	var wc_specs := [
-		[Vector3(4.5, 0.0, 20.5), 0.4],
-		[Vector3(-24.5, 0.0, -5.5), -1.1],
-		[Vector3(-14.2, 0.0, -11.0), 0.8],
-		[Vector3(14.2, 0.0, 4.5), -0.5],
-		[Vector3(25.5, 0.0, 11.5), 2.1],
+		[Vector3(7.2, 0.0, 19.6), 0.4],      # Triage bay entrance
+		[Vector3(-22.2, 0.0, -6.4), -1.1],   # Autopsy Morgue transit
+		[Vector3(-16.8, 0.0, -11.2), 0.8],   # NW Ring Gallery
+		[Vector3(10.9, 0.0, 4.8), -0.5],     # East Ring Gallery
+		[Vector3(26.2, 0.0, 10.6), 2.1],     # Decontamination changing alcove
 	]
 	for ws in wc_specs:
-		var wnode := _place_prop(root, "prop_wheelchair", ws[0], ws[1])
+		var wnode := _place_prop(root, "prop_wheelchair", ws[0], ws[1], Vector3(.62, .96, .78))
 		wheelchair_hazards.append({"node": wnode, "pos": ws[0], "radius": 0.92, "cooldown": 0.0})
 
-	# --- ENVIRONMENTAL STORYTELLING: BIO-SPECIMEN TANKS, FLOOR DRAINS, BLOOD TRAILS & SCATTERED ARCHIVE SHEETS ---
-	# Glowing Bio-Containment Glass Specimen Cylinders in Central Bio-Lab (clear of nav_nodes & doors)
-	_add_bio_cylinder(root, Vector3(-8.6, 0.0, -4.5), true, true)
-	_add_bio_cylinder(root, Vector3(-8.6, 0.0, 4.5), false, true)
-	_add_bio_cylinder(root, Vector3(-1.4, 0.0, 6.8), true, true)
-
-	# Floor drain grates
-	_add_floor_drain(root, Vector3(-25.0, 0.0, -6.0), 0.72)
-	_add_floor_drain(root, Vector3(-25.5, 0.0, 11.8), 0.72)
-	_add_floor_drain(root, Vector3(25.0, 0.0, 5.5), 0.72)
-	_add_floor_drain(root, Vector3(25.0, 0.0, 10.5), 0.72)
+	# --- ENVIRONMENTAL STORYTELLING: FLOOR DRAINS & BLOOD TRAILS ---
+	# Floor drain grates aligned cleanly under wet/surgical zones
+	_add_floor_drain(root, Vector3(-26.8, 0.0, -6.0), 0.72)
+	_add_floor_drain(root, Vector3(-23.0, 0.0, 11.8), 0.72)
+	_add_floor_drain(root, Vector3(21.6, 0.0, 3.2), 0.72)
+	_add_floor_drain(root, Vector3(21.6, 0.0, 12.8), 0.72)
 	_add_floor_drain(root, Vector3(-5.0, 0.0, 0.0), 0.76)
 
 	# Dried dark blood drag trails & spill marks (Morgue, Operating Theater, Bio-Lab, West Ring)
-	_add_floor_patch(root, Vector3(-26.2, 0.0, -4.2), Vector2(0.65, 1.75), 0.42, "blood_stain", 0.010)
-	_add_floor_patch(root, Vector3(-23.6, 0.0, -9.8), Vector2(0.45, 2.20), -0.35, "blood_stain", 0.010)
+	_add_floor_patch(root, Vector3(-25.4, 0.0, -4.4), Vector2(0.65, 1.75), 0.42, "blood_stain", 0.010)
+	_add_floor_patch(root, Vector3(-24.2, 0.0, -9.2), Vector2(0.45, 2.20), -0.35, "blood_stain", 0.010)
 	_add_floor_patch(root, Vector3(-21.2, 0.0, -7.2), Vector2(0.40, 1.55), 1.38, "blood_stain", 0.010)
 	_add_floor_patch(root, Vector3(-23.0, 0.0, 11.8), Vector2(1.10, 1.45), 0.15, "blood_stain", 0.010)
 	_add_floor_patch(root, Vector3(-27.2, 0.0, 11.8), Vector2(2.15, 0.48), 0.06, "blood_stain", 0.010)
-	_add_floor_patch(root, Vector3(-3.4, 0.0, 1.5), Vector2(1.15, 1.30), -0.25, "blood_stain", 0.010)
+	_add_floor_patch(root, Vector3(-6.2, 0.0, 2.2), Vector2(1.15, 1.30), -0.25, "blood_stain", 0.010)
 	_add_floor_patch(root, Vector3(-5.2, 0.0, -1.8), Vector2(0.75, 0.90), 0.65, "blood_stain", 0.010)
 	_add_floor_patch(root, Vector3(-14.2, 0.0, -10.5), Vector2(0.42, 1.40), 0.25, "blood_stain", 0.010)
-
-	# Scattered research papers near desks & archives
-	_add_scattered_papers(root, Vector3(2.2, 0.0, 23.2), rng, 5)
-	_add_scattered_papers(root, Vector3(5.2, 0.0, -3.2), rng, 6)
-	_add_scattered_papers(root, Vector3(-22.2, 0.0, -23.4), rng, 4)
-	_add_scattered_papers(root, Vector3(24.5, 0.0, -12.0), rng, 5)
-	_add_scattered_papers(root, Vector3(-4.2, 0.0, -3.8), rng, 4)
 
 	# --- STENCILLED CYRILLIC SECTOR SIGNAGE & CORRIDOR WAYFINDING ---
 	# Room Entry Plates above doorways (y = 2.86m, bolted flush onto wall faces at +-0.19m)
@@ -2424,120 +2618,7 @@ static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 	_add_wall_sign(root, Vector3(10.19, 1.84, 4.5), PI * 0.5, "← СКЛАД · ПРИЁМНАЯ   |   ОХРАНА · ЭНЕРГОБЛОК →", COL_PAPER, 26, Vector2(3.15, 0.24))
 	_add_wall_sign(root, Vector3(-24.72, 1.84, 27.81), PI, "НИИ-07 · ПАЛАТА Б-04 · КАРАНТИН", COL_PAPER, 28, Vector2(2.05, 0.24))
 
-	# --- RICH LIVED-IN ENVIRONMENTAL FURNISHING ACROSS ALL 14 ROOMS ---
-	var rich_props := [
-		# Room 1: Awakening Ward B-04
-		["prop_gurney", Vector3(-28.5, 0, 25.5), 0.18, Vector3(0.9, 0.85, 1.85)],
-		["prop_gurney", Vector3(-22.0, 0, 25.2), -0.12, Vector3(0.9, 0.85, 1.85)],
-		["prop_medical_curtain", Vector3(-25.2, 0, 25.0), PI * 0.5, Vector3(0.2, 1.8, 1.6)],
-		["prop_iv_drip", Vector3(-29.8, 0, 24.5), 0.0, Vector3.ZERO],
-		["prop_iv_drip", Vector3(-20.8, 0, 26.0), 0.5, Vector3.ZERO],
-		["prop_shelving_rack", Vector3(-30.4, 0, 16.62), 0.0, Vector3(1.85, 2.1, 0.65)],
-		["prop_pipes", Vector3(-31.65, 0, 19.5), -PI * 0.5, Vector3.ZERO],
-
-		# Room 2: Staff Canteen
-		["prop_shelving_rack", Vector3(-15.5, 0, 27.2), 0.0, Vector3(1.85, 2.1, 0.65)],
-		["prop_shelving_rack", Vector3(-6.5, 0, 27.2), 0.0, Vector3(1.85, 2.1, 0.65)],
-		["prop_barrel", Vector3(-16.8, 0, 18.0), 0.2, Vector3(0.62, 0.95, 0.62)],
-		["prop_barrel", Vector3(-15.9, 0, 17.6), 0.9, Vector3(0.62, 0.95, 0.62)],
-
-		# Room 3: South Triage & Reception
-		["prop_computer_terminal", Vector3(2.2, 0, 24.5), PI, Vector3(1.4, 1.0, 0.8)],
-		["prop_filing_tall", Vector3(-2.8, 0, 27.2), PI, Vector3(0.6, 1.7, 0.65)],
-		["prop_filing_tall", Vector3(-1.9, 0, 27.2), PI, Vector3(0.6, 1.7, 0.65)],
-		["prop_gurney", Vector3(9.5, 0, 24.2), 0.35, Vector3(0.9, 0.85, 1.85)],
-		["prop_medical_curtain", Vector3(8.5, 0, 21.8), 0.2, Vector3(1.6, 1.8, 0.2)],
-		["prop_iv_drip", Vector3(10.8, 0, 24.8), 0.0, Vector3.ZERO],
-
-		# Room 4: Hazmat & Tool Warehouse (Dense industrial shelf aisles!)
-		["prop_shelving_rack", Vector3(19.5, 0, 20.5), 0.0, Vector3(1.85, 2.1, 0.65)],
-		["prop_shelving_rack", Vector3(23.5, 0, 20.5), 0.0, Vector3(1.85, 2.1, 0.65)],
-		["prop_shelving_rack", Vector3(19.5, 0, 24.2), 0.0, Vector3(1.85, 2.1, 0.65)],
-		["prop_shelving_rack", Vector3(28.5, 0, 27.2), 0.0, Vector3(1.85, 2.1, 0.65)],
-		["prop_barrel", Vector3(30.5, 0, 18.0), 0.0, Vector3(0.62, 0.95, 0.62)],
-		["prop_barrel", Vector3(29.6, 0, 17.6), 0.5, Vector3(0.62, 0.95, 0.62)],
-		["prop_barrel", Vector3(30.6, 0, 19.0), 1.1, Vector3(0.62, 0.95, 0.62)],
-		["prop_pipes", Vector3(31.65, 0, 25.5), PI * 0.5, Vector3.ZERO],
-
-		# Room 5: Operating Theater (around Holding Cage)
-		["prop_gurney", Vector3(-23.0, 0, 11.8), 0.0, Vector3(0.9, 0.85, 1.85)],
-		["prop_lab_bench", Vector3(-21.5, 0, 15.2), 0.0, Vector3(2.1, 0.95, 0.82)],
-		["prop_medical_curtain", Vector3(-25.2, 0, 8.2), 0.15, Vector3(1.6, 1.8, 0.2)],
-		["prop_iv_drip", Vector3(-22.0, 0, 12.8), 0.0, Vector3.ZERO],
-		["prop_iv_drip", Vector3(-24.2, 0, 11.0), 0.0, Vector3.ZERO],
-
-		# Room 6: Autopsy Morgue
-		["prop_gurney", Vector3(-27.5, 0, -3.5), PI * 0.5, Vector3(1.85, 0.85, 0.9)],
-		["prop_corpse_bag", Vector3(-27.5, 0.82, -3.5), PI * 0.5, Vector3.ZERO],
-		["prop_gurney", Vector3(-27.5, 0, -8.5), PI * 0.5, Vector3(1.85, 0.85, 0.9)],
-		["prop_corpse_bag", Vector3(-27.5, 0.82, -8.5), PI * 0.5, Vector3.ZERO],
-		["prop_corpse_bag", Vector3(-22.0, 0.0, -13.8), 0.35, Vector3.ZERO],
-		["prop_lab_bench", Vector3(-21.5, 0, -1.2), PI, Vector3(2.1, 0.95, 0.82)],
-		["prop_shelving_rack", Vector3(-29.0, 0, -15.2), 0.0, Vector3(1.85, 2.1, 0.65)],
-
-		# Room 7: Cryo-Archive & Server Vault
-		["prop_computer_terminal", Vector3(-28.5, 0, -21.5), -PI * 0.5, Vector3(0.8, 1.0, 1.4)],
-		["prop_computer_terminal", Vector3(-28.5, 0, -24.5), -PI * 0.5, Vector3(0.8, 1.0, 1.4)],
-		["prop_filing_tall", Vector3(-21.0, 0, -27.2), 0.0, Vector3(0.6, 1.7, 0.65)],
-		["prop_filing_tall", Vector3(-20.1, 0, -27.2), 0.0, Vector3(0.6, 1.7, 0.65)],
-		["prop_filing_tall", Vector3(-19.2, 0, -27.2), 0.0, Vector3(0.6, 1.7, 0.65)],
-		["prop_shelving_rack", Vector3(-15.5, 0, -23.0), PI * 0.5, Vector3(0.65, 2.1, 1.85)],
-
-		# Room 8: Main Evacuation Airlock Bay
-		["prop_medical_curtain", Vector3(-5.5, 0, -22.5), 0.0, Vector3(1.6, 1.8, 0.2)],
-		["prop_medical_curtain", Vector3(5.5, 0, -22.5), 0.0, Vector3(1.6, 1.8, 0.2)],
-		["prop_barrel", Vector3(-10.5, 0, -18.0), 0.3, Vector3(0.62, 0.95, 0.62)],
-		["prop_barrel", Vector3(10.5, 0, -18.0), 0.8, Vector3(0.62, 0.95, 0.62)],
-		["prop_pipes", Vector3(6.5, 0, -27.65), PI, Vector3.ZERO],
-		["prop_pipes", Vector3(-6.5, 0, -27.65), PI, Vector3.ZERO],
-
-		# Room 9: High-Voltage Power Substation
-		["prop_shelving_rack", Vector3(22.5, 0, -21.5), 0.0, Vector3(1.85, 2.1, 0.65)],
-		["prop_barrel", Vector3(29.8, 0, -26.2), 0.0, Vector3(0.62, 0.95, 0.62)],
-		["prop_barrel", Vector3(28.8, 0, -26.5), 0.7, Vector3(0.62, 0.95, 0.62)],
-		["prop_pipes", Vector3(31.65, 0, -18.5), PI * 0.5, Vector3.ZERO],
-		["prop_pipes", Vector3(15.0, 0, -27.65), PI, Vector3.ZERO],
-
-		# Room 10: Security Command & Safe Room
-		["prop_computer_terminal", Vector3(22.5, 0, -4.5), 0.0, Vector3(1.4, 1.0, 0.8)],
-		["prop_computer_terminal", Vector3(25.5, 0, -4.5), 0.0, Vector3(1.4, 1.0, 0.8)],
-		["prop_filing_tall", Vector3(31.2, 0, -12.5), PI * 0.5, Vector3(0.65, 1.7, 0.6)],
-		["prop_filing_tall", Vector3(31.2, 0, -13.4), PI * 0.5, Vector3(0.65, 1.7, 0.6)],
-		["prop_shelving_rack", Vector3(21.5, 0, -15.2), 0.0, Vector3(1.85, 2.1, 0.65)],
-
-		# Room 11: Decontamination Showers
-		["prop_medical_curtain", Vector3(23.0, 0, 4.5), 0.0, Vector3(1.6, 1.8, 0.2)],
-		["prop_medical_curtain", Vector3(27.5, 0, 4.5), 0.0, Vector3(1.6, 1.8, 0.2)],
-		["prop_medical_curtain", Vector3(23.0, 0, 11.5), 0.0, Vector3(1.6, 1.8, 0.2)],
-		["prop_pipes", Vector3(31.65, 0, 4.5), PI * 0.5, Vector3.ZERO],
-		["prop_pipes", Vector3(31.65, 0, 11.5), PI * 0.5, Vector3.ZERO],
-		["prop_shelving_rack", Vector3(28.5, 0, 15.2), 0.0, Vector3(1.85, 2.1, 0.65)],
-
-		# Room 12: Central Bio-Containment Lab
-		["prop_lab_bench", Vector3(-6.2, 0, -4.5), 0.0, Vector3(2.1, 0.95, 0.82)],
-		["prop_lab_bench", Vector3(-6.2, 0, 4.5), 0.0, Vector3(2.1, 0.95, 0.82)],
-		["prop_gurney", Vector3(-3.0, 0, 1.5), 0.25, Vector3(0.9, 0.85, 1.85)],
-		["prop_corpse_bag", Vector3(-3.0, 0.82, 1.5), 0.25, Vector3.ZERO],
-		["prop_iv_drip", Vector3(-2.1, 0, 2.2), 0.0, Vector3.ZERO],
-
-		# Room 13: Observation & Project Archive
-		["prop_computer_terminal", Vector3(5.2, 0, 3.8), PI, Vector3(1.4, 1.0, 0.8)],
-		["prop_lab_bench", Vector3(6.2, 0, -7.8), PI, Vector3(2.1, 0.95, 0.82)],
-		["prop_filing_tall", Vector3(9.2, 0, -6.2), PI * 0.5, Vector3(0.65, 1.7, 0.6)],
-		["prop_filing_tall", Vector3(9.2, 0, -5.2), PI * 0.5, Vector3(0.65, 1.7, 0.6)],
-		["prop_shelving_rack", Vector3(3.0, 0, -8.2), 0.0, Vector3(1.85, 2.1, 0.65)],
-
-		# Room 14: Grand Ring Galleries (lived-in hallway clutter!)
-		["prop_gurney", Vector3(-6.0, 0, -13.2), 0.12, Vector3(0.9, 0.85, 1.85)],
-		["prop_shelving_rack", Vector3(8.0, 0, -10.0), 0.0, Vector3(1.85, 2.1, 0.65)],
-		["prop_barrel", Vector3(-16.8, 0, 12.8), 0.0, Vector3(0.62, 0.95, 0.62)],
-		["prop_barrel", Vector3(16.8, 0, -12.8), 0.4, Vector3(0.62, 0.95, 0.62)],
-		["prop_gurney", Vector3(9.0, 0, 12.8), -0.22, Vector3(0.9, 0.85, 1.85)],
-	]
-	for rp in rich_props:
-		_place_prop(root, rp[0], rp[1], rp[2], rp[3])
-
-	# --- RICH ROOM-BY-ROOM THEMATIC FURNISHING ACROSS ALL 14 SECTORS ---
+	# --- SINGLE-SOURCE THEMATIC ROOM FURNISHING ACROSS ALL 14 SECTORS ---
 	_furnish_all_14_sectors_thematically(root, rng)
 
 	# --- FNAF 3 x НИИ-07 ENVIRONMENTAL ATMOSPHERE (WET PUDDLES, CABLES, DUCTS, VENTS, OBSERVATION WINDOWS & POSTERS) ---
@@ -2589,11 +2670,11 @@ static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 	_add_wall_vent_grate(root, Vector3(-5.0, 2.94, 8.79), PI, true)
 	_add_wall_vent_grate(root, Vector3(5.0, 2.94, -8.79), 0.0, true)
 
-	# FNAF 3 Ref 1-style heavy iron observation windows (clear of shelving racks & doors!)
-	_add_observation_window(root, Vector3(24.5, 2.18, -0.21), PI, 3.2, 1.22)    # Security Command looking South
-	_add_observation_window(root, Vector3(5.0, 2.18, -8.79), 0.0, 3.4, 1.22)     # Observation Archive north wall
+	# FNAF 3 Ref 1-style heavy iron observation windows (strictly clear of doors, shelves & consoles!)
+	_add_observation_window(root, Vector3(21.4, 2.18, -0.21), PI, 3.2, 1.22)     # Security Command CCTV window into Decon
+	_add_observation_window(root, Vector3(5.0, 2.18, -8.79), 0.0, 3.4, 1.22)      # Observation Archive north wall
 	_add_observation_window(root, Vector3(-0.21, 2.18, -4.5), -PI * 0.5, 2.8, 1.18) # Bio-Lab inner observation glass
-	_add_observation_window(root, Vector3(-27.2, 2.26, 16.21), 0.0, 2.2, 1.06)   # Ward B-04 corridor observation window (above shelf!)
+	_add_observation_window(root, Vector3(-27.2, 2.26, 16.21), 0.0, 2.2, 1.06)    # Ward B-04 corridor observation window
 
 	# Eerie sickly-green dual doorway spotlights above key hallways (Ref 1 left doorway)
 	_add_dual_door_spotlights(root, Vector3(-24.72, 3.12, 16.35), 0.0)
@@ -2639,58 +2720,49 @@ static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 	_add_ceiling_lamp(root, Vector3(0.0, 0, -12.5), Color(0.62, 0.80, 0.34), 1.10, 11.4, true, flicker_lights)
 	_add_ceiling_lamp(root, Vector3(0.0, 0, 12.5), Color(0.64, 0.82, 0.36), 1.10, 11.4, false, flicker_lights)
 
-	# --- 16 SEARCHABLE DRAWER CABINETS ACROSS ALL WINGS ---
+	# --- 16 SEARCHABLE DRAWER CABINETS ACROSS ALL WINGS (exact logical room placement & facing) ---
 	var cab_specs := [
-		["cab_ward", Vector3(-31.2, 0, 18.2), -PI * 0.5],
-		["cab_canteen", Vector3(-5.0, 0, 27.2), PI],
-		["cab_triage", Vector3(13.2, 0, 18.5), PI * 0.5],
-		["cab_ware_1", Vector3(31.2, 0, 26.5), PI * 0.5],
-		["cab_ware_2", Vector3(15.2, 0, 27.2), PI],
-		["cab_surgery", Vector3(-31.2, 0, 5.2), -PI * 0.5],
-		["cab_morgue", Vector3(-31.2, 0, -14.2), -PI * 0.5],
-		["cab_cryo", Vector3(-31.2, 0, -26.5), -PI * 0.5],
-		["cab_airlock", Vector3(10.8, 0, -27.2), PI],
-		["cab_gen", Vector3(31.2, 0, -17.8), PI * 0.5],
-		["cab_sec_1", Vector3(31.2, 0, -14.8), PI * 0.5],
-		["cab_sec_2", Vector3(19.2, 0, -15.2), 0.0],
-		["cab_decon", Vector3(31.2, 0, 14.5), PI * 0.5],
-		["cab_biolab", Vector3(-9.2, 0, -8.2), 0.0],
-		["cab_obs", Vector3(9.2, 0, 8.2), PI],
-		["cab_ring_e", Vector3(17.2, 0, 12.5), PI * 0.5],
+		["cab_ward", Vector3(-31.22, 0, 19.3), -PI * 0.5],
+		["cab_canteen", Vector3(-4.95, 0, 27.22), 0.0],
+		["cab_triage", Vector3(0.4, 0, 27.22), 0.0],
+		["cab_ware_1", Vector3(31.22, 0, 25.8), PI * 0.5],
+		["cab_ware_2", Vector3(15.6, 0, 27.22), 0.0],
+		["cab_surgery", Vector3(-31.22, 0, 7.6), -PI * 0.5],
+		["cab_morgue", Vector3(-31.22, 0, -13.6), -PI * 0.5],
+		["cab_cryo", Vector3(-21.0, 0, -16.75), 0.0],
+		["cab_airlock", Vector3(10.2, 0, -27.22), PI],
+		["cab_gen", Vector3(31.22, 0, -18.0), PI * 0.5],
+		["cab_sec_1", Vector3(31.22, 0, -14.4), PI * 0.5],
+		["cab_sec_2", Vector3(19.4, 0, -15.22), PI],
+		["cab_decon", Vector3(31.22, 0, 13.8), PI * 0.5],
+		["cab_biolab", Vector3(-8.6, 0, -8.22), PI],
+		["cab_obs", Vector3(8.4, 0, 8.22), 0.0],
+		["cab_ring_e", Vector3(17.22, 0, 12.6), PI * 0.5],
 	]
 
-	var loot_pool: Array[String] = [
-		"crowbar",
-		"cutters",
-		"fuse",
-		"code_note",
-		"screwdriver",
-		"screwdriver",
-		"flare",
-		"flare",
-		"medkit",
-		"medkit",
-		"syringe",
-		"syringe",
-		"bottle",
-		"bottle",
-		"battery",
-		"battery"
-	]
-	for i in range(loot_pool.size() - 1, 0, -1):
-		var j := rng.randi_range(0, i)
-		var tmp := loot_pool[i]
-		loot_pool[i] = loot_pool[j]
-		loot_pool[j] = tmp
-
-	var cabinets: Dictionary = {}
+	# Shuffle within plausible storage families. Each mission item appears once.
+	var storage := {
+		"med_cart": [["cab_ward","cab_surgery","cab_morgue","cab_decon","cab_biolab"],
+			["syringe","medkit","medkit","syringe","battery"]],
+		"relay_case": [["cab_ware_1","cab_ware_2","cab_gen","cab_airlock","cab_ring_e"],
+			["crowbar","cutters","fuse","screwdriver","flare"]],
+		"records_bin": [["cab_cryo","cab_obs","cab_sec_1","cab_sec_2","cab_triage"],
+			["code_note","screwdriver","battery","flare","bottle"]]
+	}
+	var contents := {"cab_canteen": ["cabinet_search","bottle" if rng.randi_range(0,1) == 0 else "battery"]}
+	for model in storage:
+		var slots: Array = storage[model][0]
+		var loot: Array = storage[model][1]
+		_shuffle_supplies(loot,rng)
+		for i in slots.size():
+			contents[slots[i]] = [model,loot[i]]
 	for idx in range(cab_specs.size()):
 		var cs_entry: Array = cab_specs[idx]
 		var cid: String = cs_entry[0]
 		var cpos: Vector3 = cs_entry[1]
 		var cyaw: float = cs_entry[2]
 
-		var cinst := AssetLibrary.instantiate_model("cabinet_search")
+		var cinst := AssetLibrary.instantiate_model(contents[cid][0])
 		cinst.position = cpos
 		cinst.rotation.y = cyaw
 		root.add_child(cinst)
@@ -2708,22 +2780,40 @@ static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 		root.add_child(csb)
 
 		var fwd := Vector3(0, 0, -1).rotated(Vector3.UP, cyaw)
+		var drawer := AssetLibrary.find_child_by_prefix(cinst,"DrawerPivot") as Node3D
+		if drawer == null:
+			drawer = Node3D.new()
+			cinst.add_child(drawer)
+			drawer.position = Vector3(0,.85,-.295)
+			for part in [
+				_add_visual_box(drawer,Vector3(.76,.034,.41),Vector3(0,0,.16),AssetLibrary.get_world_material("metal")),
+				_add_visual_box(drawer,Vector3(.46,.036,.044),Vector3(0,0,-.054),AssetLibrary.get_world_material("hazard"))
+			]:
+				part.remove_meta("batch_box")
+				part.set_meta("no_batch",true)
 		cabinets[cid] = {
 			"id": cid,
 			"node": cinst,
-			"drawer_pivot": AssetLibrary.find_child_by_prefix(cinst, "DrawerPivot") as Node3D,
+			"drawer_pivot": drawer,
 			"is_open": false,
-			"loot_item": loot_pool[idx],
+			"loot_item": contents[cid][1],
 			"item_spawn_pos": cpos + Vector3(0, 0.96, 0) + fwd * 0.12
 		}
 
-	# Guaranteed starter tactical items in Ward B-04 & Surgery so players test mechanics immediately
-	var initial_spawns: Array[Dictionary] = [
-		{"item_id": "bottle", "pos": Vector3(-22.5, 0.05, 19.5)},
-		{"item_id": "screwdriver", "pos": Vector3(-20.2, 0.05, 22.2)},
-		{"item_id": "flare", "pos": Vector3(-26.5, 0.05, 19.8)},
-		{"item_id": "medkit", "pos": Vector3(-21.2, 0.05, 5.2)},
+	# Starter supplies sit cleanly on bedside nightstands, orderly desk, surgical bench & prep table.
+	var starter := ["bottle","screwdriver","flare","medkit"]
+	var surfaces := [
+		Vector3(-23.65, 0.735, 27.32),  # Ward B-04 Bed 2 nightstand
+		Vector3(-19.85, 0.735, 27.32),  # Ward B-04 Bed 3 nightstand
+		Vector3(-20.25, 0.795, 17.15),  # Ward B-04 Orderly desk center-right
+		Vector3(-19.72, 0.795, 17.15),  # Ward B-04 Orderly desk right edge
+		Vector3(-21.68, 0.935, 15.05),  # Operating Theater sterile instrument bench
+		Vector3(-28.25, 1.035, 4.72),   # Operating Theater surgical prep desk (clear of drawer)
 	]
+	_shuffle_supplies(surfaces,rng)
+	var initial_spawns: Array[Dictionary] = []
+	for i in starter.size():
+		initial_spawns.append({"item_id":starter[i],"pos":surfaces[i]})
 
 	# --- 33-NODE DOORWAY-ALIGNED WAYPOINT GRAPH COVERING ALL 14 ROOMS & RING GALLERIES ---
 	var nav_nodes: Array[Vector3] = [
@@ -2800,6 +2890,8 @@ static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 		],
 		"monster_spawn": Vector3(22.5, 0.0, -21.5),
 		"exit_gate": exit_gate,
+		"gate_body": gate_sb,
+		"escape_route": route,
 		"generator_node": gen_node,
 		"safe_node": safe_node,
 		"safe_code": safe_code,
@@ -2820,3 +2912,76 @@ static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 		"nav_nodes": nav_nodes,
 		"nav_adj": nav_adj
 	}
+
+# Beyond the playable perimeter. Keep the run clear down the centre of the ramp.
+static func _build_escape_route(root: Node3D) -> void:
+	var steel := AssetLibrary.get_world_material("metal")
+	var wall := AssetLibrary.get_world_material("wall_industrial")
+	var glow := AssetLibrary.get_world_material("emissive_cyan")
+	var stripe := AssetLibrary.get_world_material("hazard")
+	_add_static_box(root, Vector3(14, 0.3, 20), Vector3(0, -0.15, -38.4), AssetLibrary.get_world_material("floor"))
+	_add_visual_box(root, Vector3(3.6, 0.2, 6), Vector3(0, 3, -31), wall)
+	for side in [-1.0, 1.0]:
+		_add_static_box(root, Vector3(0.3, 3, 6), Vector3(side * 1.65, 1.5, -31), wall)
+		_add_visual_box(root, Vector3(0.16, 0.012, 6), Vector3(side * 1.14, 0.006, -31), stripe)
+		for i in 5:
+			var z := -28.3 - i * 1.4
+			_add_visual_box(root, Vector3(0.16, 2.9, 0.18), Vector3(side * 1.44, 1.45, z), steel)
+			_add_visual_box(root, Vector3(0.05, 0.66, 0.1), Vector3(side * 1.35, 2.15, z), glow)
+		for i in 7:
+			_add_visual_box(root, Vector3(0.09, 1, 0.09), Vector3(side * 1.55, 0.5, -34 - i * 1.5), steel)
+		_add_visual_box(root, Vector3(0.09, 0.09, 9), Vector3(side * 1.55, 1, -38.5), steel)
+	# Layered tree line in dawn mist, drawn as a single vertex-coloured mesh.
+	var forest := MeshInstance3D.new()
+	forest.name = "Dawn"
+	forest.mesh = _dawn_forest()
+	root.add_child(forest)
+	for z in [-31, -35]:
+		var light := OmniLight3D.new()
+		light.position = Vector3(0, 2.5, z)
+		light.light_color = Color(0.65, 0.86, 1)
+		light.light_energy = 2.5 if z == -31 else 7.0
+		light.omni_range = 6
+		root.add_child(light)
+
+static func _dawn_forest() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 707
+	var colors := [Color("899d9d"), Color("546e73"), Color("283f44")]
+	var sky := Color("f7dfb8")
+	var high := Color("668396")
+	var quad := [Vector2(0,0), Vector2(1,0), Vector2(1,1), Vector2(0,0), Vector2(1,1), Vector2(0,1)]
+	for uv in quad:
+		st.set_color(sky.lerp(high, uv.y))
+		st.add_vertex(Vector3(uv.x * 68 - 34, uv.y * 28 - 1, -50))
+	for layer in 3:
+		var z := -48.0 + layer * 2.6
+		var tint: Color = colors[layer]
+		st.set_color(tint)
+		for uv in quad:
+			st.add_vertex(Vector3(uv.x * 60 - 30, uv.y * 4.5 - 4, z))
+		for i in range(-27, 28):
+			var x := i * 1.02 + rng.randf_range(-0.46, 0.46)
+			var h := rng.randf_range(3, 8) + 0.22 * absf(x)
+			if absf(x) < 3 + layer:
+				h *= 0.35
+			for uv in quad:
+				st.add_vertex(Vector3(x + (uv.x - 0.5) * h * 0.026, uv.y * h, z))
+			for j in 23:
+				var f := float(j) / 23
+				var y := h * (1 - f * 0.86)
+				for side in [-1,1]:
+					var span := h * (0.026 + 0.16 * f) * rng.randf_range(0.6,1.25)
+					st.add_vertex(Vector3(x, y + 0.04 * h, z))
+					st.add_vertex(Vector3(x + side * span, y - 0.11 * h, z))
+					st.add_vertex(Vector3(x, y - 0.08 * h, z))
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.disable_fog = true
+	st.set_material(mat)
+	return st.commit()

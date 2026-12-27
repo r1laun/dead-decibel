@@ -29,6 +29,11 @@ func _ready() -> void:
 
 
 func _entry() -> void:
+	var shot_dir_rooms := OS.get_environment("CAPTURE_ROOMS_DIR")
+	if not shot_dir_rooms.is_empty():
+		await _capture_14_rooms_qa(shot_dir_rooms)
+		get_tree().quit(0)
+		return
 	var shot_dir_v7 := OS.get_environment("CAPTURE_V7_SHOTS_DIR")
 	if not shot_dir_v7.is_empty():
 		await _capture_v7_visual_qa_shots(shot_dir_v7)
@@ -279,6 +284,53 @@ func _capture_v6_visual_qa_shots(shot_dir: String) -> void:
 	SaveState.reduce_motion = false
 	SaveState.tutorial_completed = false
 	SaveState.save_profile()
+	session.queue_free()
+	await _wait_frames(2)
+
+
+func _capture_14_rooms_qa(shot_dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(shot_dir)
+	DisplayServer.window_set_size(Vector2i(1280, 720))
+	await _wait_frames(4)
+	Loc.set_language("ru")
+	SaveState.tutorial_completed = true
+	var main_packed: PackedScene = load("res://scenes/main.tscn")
+	var session: GameSession = main_packed.instantiate() as GameSession
+	get_tree().root.add_child(session)
+	await _wait_frames(6)
+	session.start_match(77707, SaveState.DIFF_PRACTICE)
+	session.hud.dismiss_tutorial()
+	session.hud._set_touch_controls_visible(false)
+	session.hud.visible = false
+	session.player.flashlight_on = true
+	await _wait_frames(4)
+	var shots := [
+		["01_ward_b04.png", Vector3(-24.8, 0.08, 18.2), Vector3(-25.0, 1.0, 26.5)],
+		["02_canteen_b05.png", Vector3(-11.0, 0.08, 17.5), Vector3(-11.0, 1.0, 26.8)],
+		["03_triage_p01.png", Vector3(4.5, 0.08, 17.8), Vector3(1.5, 1.0, 25.5)],
+		["03b_triage_bay.png", Vector3(4.2, 0.08, 20.5), Vector3(10.0, 1.0, 26.0)],
+		["04_warehouse_s04.png", Vector3(23.0, 0.08, 18.2), Vector3(25.5, 1.0, 26.0)],
+		["05_surgery_x01.png", Vector3(-20.0, 0.08, 7.2), Vector3(-26.5, 1.1, 12.2)],
+		["06_morgue_m02.png", Vector3(-20.0, 0.08, -6.0), Vector3(-28.5, 1.0, -5.8)],
+		["07_cryo_k03.png", Vector3(-17.5, 0.08, -19.5), Vector3(-29.5, 1.1, -22.5)],
+		["08_airlock_sh00.png", Vector3(0.0, 0.08, -18.5), Vector3(0.0, 1.3, -27.5)],
+		["09_substation_e380.png", Vector3(18.5, 0.08, -20.0), Vector3(29.0, 1.1, -23.5)],
+		["10_security_o01.png", Vector3(26.5, 0.08, -8.5), Vector3(21.4, 1.0, -1.5)],
+		["10b_security_desk.png", Vector3(26.2, 0.08, -7.2), Vector3(22.0, 1.0, -13.5)],
+		["11_decon_d02.png", Vector3(24.5, 0.08, 7.5), Vector3(21.5, 1.0, 1.2)],
+		["12_biolab_c07.png", Vector3(-5.0, 0.08, -7.2), Vector3(-5.0, 1.1, 4.5)],
+		["13_obs_c08.png", Vector3(5.0, 0.08, 6.2), Vector3(5.0, 1.1, -5.0)],
+		["14_ring_west.png", Vector3(-14.8, 0.08, 8.5), Vector3(-12.5, 1.1, -4.5)],
+	]
+	for sh in shots:
+		var p: Vector3 = sh[1]
+		var look: Vector3 = sh[2]
+		session.player.global_position = p
+		var d := look - (p + Vector3(0, 1.59, 0))
+		session.player.rotation.y = atan2(-d.x, -d.z)
+		session.player.head.rotation.x = clampf(atan2(d.y, Vector2(d.x, d.z).length()), -0.6, 0.6)
+		await _wait_frames(4)
+		await _save_shot(shot_dir, sh[0])
 	session.queue_free()
 	await _wait_frames(2)
 
@@ -609,12 +661,119 @@ func _test_voice_settings(session: GameSession) -> void:
 	SaveState.save_profile()
 
 
+func _test_facility(session: GameSession) -> void:
+	var first := _supplies(session)
+	for clip in ["menu_theme","chase_theme","listener_voice"]:
+		var sound := SynthAudio._ensure_clip_loaded(clip)
+		_assert(sound.get_length()>7.0 and (clip == "listener_voice" or sound.loop_mode == AudioStreamWAV.LOOP_FORWARD), "Audio imported and configured: "+clip)
+	session.start_match(55501,SaveState.DIFF_PRACTICE)
+	_assert(first == _supplies(session), "Same seed gives all peers identical furniture contents and starter positions")
+	session.start_match(55502,SaveState.DIFF_PRACTICE)
+	_assert(first != _supplies(session), "Different seed changes the loot layout")
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var misses := []
+	for cid in session._cabinets:
+		var c: Dictionary = session._cabinets[cid]
+		var center: Vector3 = c.node.global_position + Vector3.UP*(.98 if cid.begins_with("desk_") else .63)
+		if not _reachable(session,center,"cabinet_id",cid):
+			misses.append(cid)
+		session._open_cabinet(cid,false)
+	_assert(misses.is_empty(), "All drawers have a reachable interaction ray %s" % [misses])
+	await get_tree().physics_frame
+	misses.clear()
+	var solid := false
+	var mission := []
+	for pid in session._world_pickups:
+		var p: Dictionary = session._world_pickups[pid]
+		if p.item_id in ["crowbar","cutters","code_note","fuse"]:
+			mission.append(p.item_id)
+		var body := p.node.find_children("*","StaticBody3D",true,false)[0] as StaticBody3D
+		solid = solid or (body.collision_layer & session.player.collision_mask) != 0
+		if not _reachable(session,body.global_position,"pickup_id",pid):
+			misses.append(pid)
+	mission.sort()
+	_assert(mission == ["code_note","crowbar","cutters","fuse"], "Random storage has one of every mission item")
+	_assert(not solid and misses.is_empty(),"Pickup rays work without player collision %s" % [misses])
+	for pid in session._world_pickups.keys():
+		if session._world_pickups[pid].item_id == "crowbar":
+			var at: Vector3 = session._world_pickups[pid].node.global_position
+			session._take_pickup(pid,"LEAVER")
+			session._on_peer_removed("LEAVER")
+			_assert(session._world_pickups.has(pid) and session._world_pickups[pid].node.global_position == at, "A disconnected carrier returns mission equipment")
+	session.player.add_item_to_inventory("screwdriver")
+	session._open_vent_hatch(session._vents.keys()[0],true,false)
+	_assert(session.player.get_equipped_item() == "screwdriver","Driver stays until the last vent")
+	for v in session._vents:
+		session._open_vent_hatch(v,true,false)
+	_assert(session.player.get_equipped_item().is_empty() and session.player._held_mesh == null, "Final vent clears held tool and inventory")
+	session._read_note(false)
+	var strip := session.player.known_safe_code
+	_assert(strip[1]+strip[3]+strip[0]+strip[2] == session.safe_code,"Punch tape decodes in keypad order")
+	session.player.add_item_to_inventory("fuse")
+	session._generator_pad = true
+	session._on_safe_code_submitted("0000")
+	_assert(not session.power_restored and session.player.get_equipped_item() == "fuse","Wrong relay code keeps fuse")
+	session._on_safe_code_submitted(session._power_riddle()[1])
+	_assert(session.power_restored and session.player.get_equipped_item().is_empty(),"Solo circuit solution consumes fuse and restores power")
+	session._on_remote_event("other","match_snapshot",{"recipient":"another","seed":123})
+	_assert(session.current_seed == 55502,"Late join does not reset existing clients")
+	session.power_restored = false
+	session._prime_generator(SaveState.player_id)
+	session._interact_exit_gate("")
+	_assert(session.power_restored,"Last survivor can close a pending relay")
+	var h := session.hud
+	h._is_touch_device = true
+	h.hide()
+	session.player.is_dead = true
+	h._set_touch_controls_visible(true)
+	session.player.is_dead = false
+	h.show_gameplay_hud()
+	_assert(h.visible and h._btn_fan.visible and h._joy_base.visible,"New mobile match restores HUD after spectator or catch")
+	h._is_touch_device = false
+	h._set_touch_controls_visible(false)
+
+
+func _supplies(session: GameSession) -> Array:
+	var items := []
+	for c in session._cabinets.values():
+		items.append(c.loot_item)
+	for p in session._world_pickups.values():
+		items.append(p.node.position)
+	return items
+
+
+func _reachable(session: GameSession, at: Vector3, key: String, id: String) -> bool:
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = CapsuleShape3D.new()
+	query.shape.height = 1.6
+	query.shape.radius = .3
+	query.collision_mask = 1|16
+	for n in 16:
+		var origin := at + Vector3.RIGHT.rotated(Vector3.UP,n*PI/8)*1.45
+		origin.y = 1.59
+		query.transform = Transform3D(Basis.IDENTITY,origin-Vector3.UP*.75)
+		if not session.get_world_3d().direct_space_state.intersect_shape(query,1).is_empty():
+			continue
+		var hit := session._raycast_interactable(origin,origin.direction_to(at))
+		if hit != null and hit.has_meta(key) and hit.get_meta(key) == id:
+			return true
+	return false
+
+
 func _run_all_tests() -> void:
 	print("=== DEAD DECIBEL v4.1 // GODOT 4 AUTOMATED VERIFICATION ===")
 
 	_assert(Loc != null and SaveState != null and SynthAudio != null and AcousticBus != null and NetRelay != null, "All 5 core Autoload singletons initialized")
 
 	_test_microphone()
+	AcousticBus._has_headset = false
+	var speaker_gate := AcousticBus._speaker_threshold(.0035,.36,.03)
+	var tail_gate := AcousticBus._speaker_threshold(.0035,0,.084)
+	AcousticBus._has_headset = true
+	_assert(speaker_gate > tail_gate and tail_gate > .009 and is_equal_approx(AcousticBus._speaker_threshold(.0035,.5,.03),.0035),"Speaker guard covers delayed playback, bypasses headsets")
+	AcousticBus._has_headset = false
+	AcousticBus._speaker_peak = 0
 
 	# 1. Localization RU & EN
 	Loc.set_language("ru")
@@ -713,6 +872,55 @@ func _run_all_tests() -> void:
 		NetRelay.room_code = "TEST"
 		NetRelay._handle_packet({"t": "peer_joined", "player_id": "SPEAKER"})
 		session.hud._switch_menu_card("coop")
+		browser.refresh_texts()
+		session._update_menu(.1)
+		_assert(session._briefing._actors.size() == 2 and browser._lobby_area.visible and not session.hud._menu_nav.visible, "Lobby has exactly the joined crew and compact actions")
+		var shell := session._briefing.get_node("BriefingShell/BatchedArchitecture")
+		var tiled_floor := false
+		for mesh: MeshInstance3D in shell.get_children():
+			if mesh.material_override == AssetLibrary.get_world_material("floor"):
+				var arrays := mesh.mesh.surface_get_arrays(0)
+				var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+				var positions: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+				var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+				var correct := 0
+				for vertex in positions.size():
+					if normals[vertex].y > .99:
+						var p := positions[vertex]
+						if uv[vertex].is_equal_approx(Vector2(p.x,p.z)*.48):
+							correct += 1
+				tiled_floor = correct == 6
+		_assert(tiled_floor, "Briefing floor uses the same tile density on both axes as the bunker")
+		var header: Control = browser.heading.get_parent()
+		var close_lobby := header.get_node("CloseDrawer") as Button
+		_assert(browser._mic_button.get_parent() == header and browser._mic_button.get_index()+1 == close_lobby.get_index(), "Voice toggle sits next to the lobby exit")
+		_assert(browser._suit_btn.is_visible_in_tree() and not browser._lobby_area.is_ancestor_of(browser._suit_btn), "Suit selector sits outside the lobby action list")
+		browser._mic_button.pressed.emit()
+		_assert(SaveState.mic_mode == SaveState.MIC_AUTO, "Lobby microphone switches on")
+		browser._mic_button.pressed.emit()
+		_assert(SaveState.mic_mode == SaveState.MIC_OFF, "Lobby microphone switches off")
+		var original_target: String = browser.target
+		browser.mode = browser.ONLINE
+		browser.target = browser.DEFAULT_INTERNET_SERVER
+		browser._code_button.pressed.emit()
+		_assert(browser._notice.visible and browser._notice.text == Loc.t("CODE_COPIED") and not browser._notice_timer.is_stopped(), "Room code shows a temporary copy confirmation")
+		browser.mode = browser.WIFI
+		browser.target = "ws://192.168.0.42:8787"
+		browser._code_button.pressed.emit()
+		_assert(browser._notice.text == Loc.t("INVITE_COPIED"), "LAN room uses the complete invitation")
+		browser.mode = original_mode
+		browser.target = original_target
+		NetRelay.is_host = false
+		browser.refresh_texts()
+		_assert(browser._invite_button.visible and not browser._launch_button.visible and browser._waiting_label.visible, "Guests invite friends and see the waiting status")
+		NetRelay.is_host = true
+		browser.refresh_texts()
+		_assert(browser._launch_button.visible and not browser._waiting_label.visible, "Host can start the mission after migration")
+		var old_skin := SaveState.robot_skin
+		browser._suit_btn.pressed.emit()
+		session._update_menu(.1)
+		_assert(session._briefing._actors[SaveState.player_id].skin == (old_skin+1)%4, "Suit selector updates the local rig")
+		SaveState.robot_skin = old_skin
 		var speaker: RemoteListener = session.remote_listeners["SPEAKER"]
 		var voice := PackedByteArray()
 		voice.resize(AcousticBus.VOICE_PACKET_SAMPLES)
@@ -721,9 +929,10 @@ func _run_all_tests() -> void:
 		_assert(not speaker._lobby_voice.playing, "Truncated audio packets are ignored")
 		NetRelay._handle_packet({"t": "voice", "player_id": "SPEAKER", "b64": Marshalls.raw_to_base64(voice)})
 		_assert(speaker._lobby_voice.playing and not speaker._voice_player.playing, "Muted players hear teammates in the lobby without a 3D position")
-		session.hud._switch_menu_card("")
+		close_lobby.pressed.emit()
 		_assert(not speaker._lobby_voice.playing, "Closing the lobby stops its voice playback")
-		NetRelay.leave_room()
+		_assert(NetRelay.room_code.is_empty() and not browser.visible and not browser._suit_btn.visible and not browser._notice.visible and session.hud._menu_nav.visible, "Lobby X leaves the room and restores main menu")
+		_assert(AcousticBus._context == AcousticBus.Context.IDLE and not AcousticBus.ptt_held, "Lobby X releases capture and push to talk")
 		SaveState.mic_mode = previous_mode
 
 	_assert(is_equal_approx(session._menu_stalker.scale.x, MonsterDirector.MODEL_SCALE), "Menu shows the gameplay model at the same scale")
@@ -735,18 +944,23 @@ func _run_all_tests() -> void:
 	session._update_menu(2.2)
 	_assert(session._menu_anim.current_animation == "Idle", "Radio encounter returns to idle")
 
+	session.hud._btn_nav_settings.pressed.emit()
+	session.hud._btn_nav_settings.pressed.emit()
+	_assert(not session.hud._card_settings.visible and session.hud._active_menu_tab.is_empty(), "Pressing an open menu tab closes it")
+
 	# 6. Verify Recon / Practice Mode (0 Monsters)
 	session.start_match(55501, SaveState.DIFF_PRACTICE)
 	await get_tree().process_frame
 	_assert(session.phase == GameSession.Phase.PLAYING and not session.monster_director.active, "Recon Mode spawns 0 monsters for peaceful 14-room exploration")
 	if DisplayServer.get_name() == "headless":
 		await _test_voice_settings(session)
+		await _test_facility(session)
 
 	# 7. Verify Massive 64m x 56m 14-Room Facility, LoS Minimap & Multi-Stage Listener-07 AI
 	session.start_match(77707, SaveState.DIFF_NORMAL)
 	await get_tree().process_frame
 	_assert(session.monster_director.active and session.monster_director.stalker_node != null, "Standard Mode spawns Listener-07 stalker")
-	_assert(session._cabinets.size() == 16 and session._lockers.size() == 10 and session._doors.size() == 23 and session._vents.size() == 4, "64m x 56m 14-room Complex built with 16 cabinets, 10 lockers, 23 heavy doors, and 4 crawlspace vents")
+	_assert(session._cabinets.size() == 24 and session._lockers.size() == 10 and session._doors.size() == 23 and session._vents.size() == 4, "64m x 56m 14-room Complex built with 16 cabinets and 8 searchable desks, 10 lockers, 23 heavy doors, and 4 crawlspace vents")
 	_assert(session.monster_director.nav_nodes.size() == 33, "33-node doorway-aligned navigation graph active across all 14 rooms")
 	_assert(session.hud.minimap == null, "Tactical Minimap removed from gameplay HUD (zero radar crutch)")
 	if DisplayServer.get_name() == "headless":
@@ -809,10 +1023,12 @@ func _run_all_tests() -> void:
 
 	session.player.add_item_to_inventory("crowbar")
 	session._interact_exit_gate("crowbar")
+	_assert(session.player.has_item_in_inventory("crowbar") < 0,"Spent crowbar removed")
 	_assert(session.planks_removed, "Lock 2/4 cleared: Crowbar rips wooden planks off Exit Gate")
 
 	session.player.add_item_to_inventory("cutters")
 	session._interact_exit_gate("cutters")
+	_assert(session.player.has_item_in_inventory("cutters") < 0,"Spent cutters removed")
 	_assert(session.cable_cut, "Lock 3/4 cleared: Bolt Cutters sever security cable")
 
 	session.player.add_item_to_inventory("key")
@@ -821,6 +1037,18 @@ func _run_all_tests() -> void:
 
 	session._interact_exit_gate("")
 	_assert(session.phase == GameSession.Phase.ENDED and session.gate_opening, "All 4 seals cleared -> Blast Gate opens & triggers Evacuation Victory!")
+
+	_assert(not session.player.controls_enabled and not session.hud.visible, "Escape disables input and postpones results")
+	session._tick_finale(1.5)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var path_query := PhysicsRayQueryParameters3D.create(Vector3(0, 1.4, -26), Vector3(0, 1.4, -35), 1)
+	_assert(session.get_world_3d().direct_space_state.intersect_ray(path_query).is_empty(), "The open airlock has no invisible wall")
+	session._tick_finale(2.0)
+	_assert(session._final_camera.position.z < -34 and session._door_leaves[1].position.x > 1.19, "Escape camera clears open leaves and exits the bunker")
+	session._tick_finale(1.0)
+	_assert(session.hud.visible and session.hud._end_modal.visible and session.hud._end_last_victory, "Results appear after escape")
+	session._clear_finale()
 
 	# 8. Verify Co-op Skinned Hazmat Teammate, Radar Transponder & Friend Revive
 	NetRelay._handle_packet({"t": "peer_joined", "player_id": "ALLY-02", "callsign": "MAKS"})
@@ -899,8 +1127,11 @@ func _run_all_tests() -> void:
 	session._on_local_player_caught()
 	await get_tree().process_frame
 	_assert(not session._jumpscare_active and session.phase == GameSession.Phase.ENDED and session.player.camera.fov == ListenerPlayer.BASE_FOV, "Headless _on_local_player_caught completes jumpscare without stalling & restores camera FOV")
+	session._tick_finale(1.4)
+	_assert(session.hud._end_modal.visible and not session.hud._end_last_victory, "Defeat fade ends on the loss screen")
 	session.start_match(77707, SaveState.DIFF_NORMAL)
 	await get_tree().process_frame
+	_assert(session.player.camera.current and session._final_camera == null, "Restart clears cinematic camera")
 
 	SaveState.tutorial_completed = true
 	SaveState.save_profile()
@@ -954,14 +1185,14 @@ func _run_all_tests() -> void:
 	var uniform := true
 	var square_translucent := true
 	for key in [ui._btn_crouch, ui._btn_sprint, ui._btn_drop, ui._btn_fan, ui._btn_mic_hud, ui._btn_flashlight]:
-		uniform = uniform and key.size == Vector2(84,84)
+		uniform = uniform and key.size == Vector2(96,96)
 		var plate := key.get_theme_stylebox("normal") as StyleBoxFlat
 		square_translucent = square_translucent and key.modulate.a == .5 and plate.corner_radius_top_left == 0 and plate.corner_radius_bottom_right == 0
 	_assert(square_translucent, "All six action buttons have square corners and 50% opacity")
 	_assert(uniform, "Touch keys have equal target sizes")
-	_assert(ui._btn_flashlight.position + Vector2(100,0) == ui._btn_mic_hud.position, "Flashlight sits left of the mic")
+	_assert(ui._btn_flashlight.position + Vector2(112,0) == ui._btn_mic_hud.position, "Flashlight sits left of the mic")
 	_assert(ui._btn_mic_hud.anchor_top == 0 and ui._btn_mic_hud.offset_right == -28 and ui._btn_flashlight.offset_top > ui._sector_lbl.offset_bottom, "Utility buttons sit below the room name in the top right")
-	_assert(ui._btn_drop.position + Vector2(100,100) == ui._btn_sprint.position and ui._btn_crouch.position + Vector2(100,-100) == ui._btn_fan.position, "Actions form a square")
+	_assert(ui._btn_drop.position + Vector2(112,112) == ui._btn_sprint.position and ui._btn_crouch.position + Vector2(112,-112) == ui._btn_fan.position, "Actions form a square")
 	ui._set_touch_controls_visible(ui._is_touch_device)
 
 	var hud_texts: Array[String] = []
@@ -1418,7 +1649,7 @@ func _run_all_tests() -> void:
 	fake_ally.is_frozen = false
 	session.add_child(fake_ally)
 	session.remote_listeners["ALLY-1"] = fake_ally
-	_assert(fake_ally._voice_player != null and fake_ally._voice_player.attenuation_filter_db < -10.0 and fake_ally._voice_player.unit_size <= 3.5, "RemoteListener 3D proximity voice player configured for clear distance attenuation")
+	_assert(fake_ally._voice_player != null and fake_ally._voice_player.attenuation_filter_db >= -3.0 and fake_ally._voice_player.attenuation_filter_cutoff_hz >= 5000.0 and fake_ally._voice_player.unit_size <= 3.5, "RemoteListener 3D proximity voice player configured for clear distance attenuation")
 
 	session.player.wounds = 1
 	session.player.is_dead = false
@@ -1515,6 +1746,65 @@ func _run_all_tests() -> void:
 	_assert(session.hud._end_sub_lbl.text.find("91 dB") != -1, "End screen displays peak noise dB readout")
 	session.hud._end_modal.visible = false
 	session.hud._modal_scrim.visible = false
+
+	# 18. v4.8.0 Logical 14-Room Level Design & Oppressive Cyclic Chase Music checks
+	var nii_models := [
+		"prop_ward_bed", "prop_canteen_counter", "prop_reception_desk", "prop_autopsy_table",
+		"prop_cryo_pod", "prop_switchgear", "prop_washbasin", "prop_pallet_drums"
+	]
+	for nm in nii_models:
+		_assert(AssetLibrary.get_model_scene(nm) != null, "v4.8.0 Soviet thematic furniture model imported: " + nm)
+
+	var chase_wav := SynthAudio._ensure_clip_loaded("chase_theme")
+	_assert(chase_wav != null and chase_wav.stereo and chase_wav.get_length() >= 12.0 and chase_wav.loop_mode == AudioStreamWAV.LOOP_FORWARD, "Oppressive cyclic chase_theme.wav is stereo, >=12s (%.2fs) and loops seamlessly" % (chase_wav.get_length() if chase_wav else 0.0))
+
+	session.start_match(77707, SaveState.DIFF_NORMAL)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	md = session.monster_director
+	if not md._grid_baked:
+		md._bake_walkability_grid()
+	var blocked_nav := []
+	for ni in range(md.nav_nodes.size()):
+		var nc := md._world_to_grid(md.nav_nodes[ni])
+		if not md._is_grid_cell_walkable(nc.x, nc.y):
+			blocked_nav.append(ni)
+	_assert(blocked_nav.is_empty(), "All 33 facility nav_nodes sit on unobstructed walkable cells %s" % [blocked_nav])
+
+	var bad_pa := []
+	for paid in session._pa_stations:
+		var pa_pos: Vector3 = session._pa_stations[paid]["pos"] + Vector3(0, 0.24, 0)
+		if not _reachable(session, pa_pos, "pa_id", paid):
+			bad_pa.append(paid)
+	_assert(bad_pa.is_empty(), "All 4 PA intercoms are unobstructed and reachable %s" % [bad_pa])
+
+	var bad_lockers := []
+	for lid in session._lockers:
+		var lk_pos: Vector3 = (session._lockers[lid]["node"] as Node3D).global_position + Vector3(0, 1.08, 0)
+		if not _reachable(session, lk_pos, "locker_id", lid):
+			bad_lockers.append(lid)
+	_assert(bad_lockers.is_empty(), "All 10 hiding lockers are unobstructed and reachable %s" % [bad_lockers])
+
+	var bad_obj := []
+	if not _reachable(session, Vector3(31.02, 1.34, -8.0), "interact_type", "safe"):
+		bad_obj.append("safe")
+	if not _reachable(session, Vector3(30.82, 0.78, -22.0), "interact_type", "generator"):
+		bad_obj.append("generator")
+	if not _reachable(session, Vector3(0.0, 1.4, -27.42), "interact_type", "exit_gate"):
+		bad_obj.append("exit_gate")
+	_assert(bad_obj.is_empty(), "All 3 core mission objectives (safe, generator, exit_gate) are reachable %s" % [bad_obj])
+
+	# Verify starter supplies across 4 distinct seeds (covers all 6 tabletop spawn surfaces!)
+	var bad_starters := []
+	for test_seed in [1001, 2002, 3003, 4004]:
+		session.start_match(test_seed, SaveState.DIFF_PRACTICE)
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		for pid in session._world_pickups:
+			var body := (session._world_pickups[pid]["node"] as Node).find_children("*", "StaticBody3D", true, false)[0] as StaticBody3D
+			if not _reachable(session, body.global_position, "pickup_id", pid):
+				bad_starters.append("%d:%s@%s" % [test_seed, pid, str(body.global_position)])
+	_assert(bad_starters.is_empty(), "All starter tabletop supply surfaces across 4 seeds are reachable %s" % [bad_starters])
 
 	Loc.set_language("en")
 	SaveState.difficulty = SaveState.DIFF_NORMAL

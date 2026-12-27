@@ -232,7 +232,7 @@ func reset_for_new_day(spawn_pos: Vector3, clear_items: bool = false) -> void:
 	ambient_fill.omni_range = 4.4
 	if clear_items:
 		wounds = 0
-		robot_skin = randi_range(0, 3)
+		robot_skin = SaveState.robot_skin
 		is_caged = false
 		known_safe_code = ""
 		battery_charge = 1.0
@@ -346,6 +346,9 @@ func _refresh_held_model() -> void:
 	_held_mesh.scale = Vector3.ONE * vm_scale
 	if item_id in ["medkit", "code_note"]:
 		_held_mesh.rotation_degrees = Vector3(54.0, -18.0, 12.0)
+	elif item_id == "crowbar":
+		_held_mesh.rotation_degrees = Vector3(0, 115, 48)
+		_held_mesh.position = Vector3(-0.02, 0.06, 0)
 	elif item_id == "flare":
 		_held_mesh.rotation_degrees = Vector3(14.0, 32.0, -38.0)
 	else:
@@ -801,7 +804,7 @@ func _physics_process(delta: float) -> void:
 			off_x += randf_range(-shake, shake)
 			off_y += randf_range(-shake, shake)
 		if _chase_tension > 0.001 and controls_enabled and not is_dead:
-			var panic_amp := _chase_tension * 0.0085
+			var panic_amp := (0.35 + _chase_tension * 0.65) * 0.017
 			off_x += sin(_idle_time * 43.0) * panic_amp * 0.6 + randf_range(-panic_amp, panic_amp) * 0.5
 			off_y += cos(_idle_time * 51.0) * panic_amp * 0.6 + randf_range(-panic_amp, panic_amp) * 0.5
 		camera.h_offset = off_x

@@ -18,6 +18,8 @@ const VOICE_VOLUME_MAX := 2.0
 
 var player_id: String = ""
 var callsign: String = "SURVIVOR"
+var language_confirmed := false
+var robot_skin := 0
 var language_override: String = "en"
 var difficulty: int = DIFF_NORMAL
 var look_sensitivity: float = 1.0
@@ -156,6 +158,8 @@ static func detect_default_language() -> String:
 
 
 func load_profile() -> void:
+	language_confirmed = false
+	robot_skin = 0
 	var fallback_lang := detect_default_language()
 	if not FileAccess.file_exists(profile_path):
 		player_id = _generate_id()
@@ -179,6 +183,8 @@ func load_profile() -> void:
 	callsign = str(d.get("callsign", "SURVIVOR"))
 	if callsign.strip_edges().is_empty():
 		callsign = "SURVIVOR"
+	language_confirmed = bool(d.get("language_confirmed", d.has("language_override")))
+	robot_skin = clampi(int(d.get("robot_skin", 0)), 0, 3)
 	language_override = str(d.get("language_override", fallback_lang))
 	if language_override in Loc.SUPPORTED_LANGS:
 		Loc.set_language(language_override)
@@ -214,6 +220,8 @@ func save_profile() -> void:
 		"player_id": _profile_player_id if not _env_player_id.is_empty() else player_id,
 		"callsign": _profile_callsign if not _env_callsign.is_empty() else callsign,
 		"language_override": Loc.current_lang,
+		"language_confirmed": language_confirmed,
+		"robot_skin": robot_skin,
 		"difficulty": difficulty,
 		"look_sensitivity": look_sensitivity,
 		"master_volume": master_volume,

@@ -110,8 +110,8 @@ func _ready() -> void:
 	_voice_player.max_db = 6.0
 	_voice_player.volume_db = 5.5
 	_voice_player.panning_strength = 1.45
-	_voice_player.attenuation_filter_cutoff_hz = 1650.0
-	_voice_player.attenuation_filter_db = -22.0
+	_voice_player.attenuation_filter_cutoff_hz = 6100.0
+	_voice_player.attenuation_filter_db = -2.0
 	_voice_player.position = Vector3(0, 1.55, 0)
 	var gen := AudioStreamGenerator.new()
 	gen.mix_rate_mode = AudioStreamGenerator.MIX_RATE_CUSTOM
@@ -236,9 +236,14 @@ func stop_voice() -> void:
 
 
 func play_voice_packet(pcm8: PackedByteArray, _lvl: float = 0.5, lobby := false) -> void:
-	if _voice_muted or pcm8.size() != AcousticBus.VOICE_PACKET_SAMPLES or (not lobby and is_dead) or is_frozen:
+	if _voice_muted or pcm8.size() not in [AcousticBus.VOICE_PACKET_SAMPLES,AcousticBus.WIDE_PACKET_SAMPLES] or (not lobby and is_dead) or is_frozen:
 		return
 	var output: Variant = _lobby_voice if lobby else _voice_player
+	var stream := output.stream as AudioStreamGenerator
+	var sample_rate := 16000 if pcm8.size() == AcousticBus.WIDE_PACKET_SAMPLES else AcousticBus.VOICE_SAMPLE_RATE
+	if int(stream.mix_rate) != sample_rate:
+		stop_voice()
+		stream.mix_rate = sample_rate
 	var starting: bool = not output.playing
 	if starting:
 		if not lobby:
@@ -252,7 +257,7 @@ func play_voice_packet(pcm8: PackedByteArray, _lvl: float = 0.5, lobby := false)
 	if starting:
 		_voice_capacity = pb.get_frames_available()
 	if pb.get_frames_available() == _voice_capacity:
-		pad = AcousticBus.VOICE_PACKET_SAMPLES >> 1
+		pad = pcm8.size() >> 1
 	if not pb.can_push_buffer(pcm8.size() + pad):
 		return
 	var buf := PackedVector2Array()

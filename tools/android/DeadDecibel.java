@@ -5,6 +5,9 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.media.audiofx.NoiseSuppressor;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
@@ -27,6 +30,25 @@ public final class DeadDecibel extends GodotPlugin {
     private static final String TAG = "DeadDecibelPlugin";
     private volatile AudioRecord mic;
     private AcousticEchoCanceler echoCanceler;
+    private NoiseSuppressor suppressor;
+
+    @UsedByGodot public boolean hasHeadphones() {
+        Activity a = getActivity();
+        if (a == null) return false;
+        AudioManager audio = (AudioManager)a.getSystemService(Context.AUDIO_SERVICE);
+        if (audio == null) return false;
+        for (AudioDeviceInfo dev : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            switch (dev.getType()) {
+                case AudioDeviceInfo.TYPE_WIRED_HEADPHONES:
+                case AudioDeviceInfo.TYPE_WIRED_HEADSET:
+                case AudioDeviceInfo.TYPE_USB_HEADSET:
+                case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
+                case AudioDeviceInfo.TYPE_BLE_HEADSET:
+                    return true;
+            }
+        }
+        return false;
+    }
     private Thread readerThread;
     private boolean paused;
     private int activeSampleRate = 16000;
@@ -60,11 +82,10 @@ public final class DeadDecibel extends GodotPlugin {
         if (isVoiceActive()) return true;
         stopVoice();
 
-        // Try standard MIC first so Android does not hijack audio routing into earpiece call mode;
-        // fallback to VOICE_COMMUNICATION / DEFAULT if vendor HAL requires it.
+        // Request platform voice preprocessing without changing global output routing.
         int[] sources = new int[] {
-            MediaRecorder.AudioSource.MIC,
             MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+            MediaRecorder.AudioSource.MIC,
             MediaRecorder.AudioSource.DEFAULT
         };
         int[] rates = new int[] { 16000, 44100, 48000 };
@@ -139,9 +160,19 @@ public final class DeadDecibel extends GodotPlugin {
         } catch (RuntimeException ignored) {
             releaseEchoCancellation();
         }
+        try {
+            if (NoiseSuppressor.isAvailable()) {
+                suppressor = NoiseSuppressor.create(rec.getAudioSessionId());
+                if (suppressor != null) suppressor.setEnabled(true);
+            }
+        } catch (RuntimeException ignored) { }
     }
 
     private void releaseEchoCancellation() {
+        if (suppressor != null) {
+            try { suppressor.release(); } catch (RuntimeException ignored) { }
+            suppressor = null;
+        }
         if (echoCanceler == null) return;
         try { echoCanceler.release(); } catch (RuntimeException ignored) { }
         echoCanceler = null;

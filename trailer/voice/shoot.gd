@@ -22,14 +22,19 @@ func record():
 	SaveState.callsign = "ТИХОНЯ"
 	SaveState.callsign_set = true
 	SaveState.tutorial_completed = true
+	SaveState.language_confirmed = true
 	SaveState.double_tap_hints_done = 3
 	Loc.set_language("ru")
 	view.size = Vector2i(1280, 720)
+	if "dub" in args:
+		view.size_2d_override = view.size
+		view.size_2d_override_stretch = true
+		view.size = Vector2i(1920, 1080)
 	view.own_world_3d = true
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(view)
 	for n in [1, 2, 3, 4, 5]:
-		if args.size() >= 3 and not str(n) in args:
+		if args.size() > (3 if "dub" in args else 2) and not str(n) in args:
 			continue
 		scene = n
 		s = load("res://scenes/main.tscn").instantiate()
@@ -49,6 +54,7 @@ func record():
 				expose()
 		s.start_match(77707, SaveState.DIFF_NORMAL)
 		s.hud.dismiss_tutorial()
+		s.hud._toast_timer = 0.01
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		s.hud._is_touch_device = true
 		s.hud._set_touch_controls_visible(true)
@@ -60,8 +66,12 @@ func record():
 		md.set_physics_process(false)
 		p.flashlight_on = true
 		previous = Vector3.ZERO
-		# Keep hardware capture disabled. Use the game's audio sample input for
-		# temporary cue levels. These are silent placeholders until VO is delivered.
+		# Use samples from the local character's dialogue instead of opening
+		# a device. Take 5 is the reverse angle of scene 3.
+		var speech := PackedFloat32Array()
+		if "dub" in args:
+			speech = FileAccess.get_file_as_bytes(args[0].path_join("mic%d.f32" % (3 if n == 5 else n))).to_float32_array()
+			assert(not speech.is_empty())
 		SaveState.mic_mode = SaveState.MIC_AUTO
 		AcousticBus._mode = SaveState.MIC_AUTO
 		AcousticBus.current_noise_level = 0
@@ -76,6 +86,7 @@ func record():
 				for item in ["crowbar", "cutters", "key"]:
 					s._interact_exit_gate(item)
 				s._activate_generator(false)
+				s.hud._dossier_peek_timer = 0.01
 				p.add_item_to_inventory("syringe")
 				AcousticBus.current_noise_level = 0
 			3:
@@ -104,7 +115,12 @@ func record():
 				4: rms = 0.058 if i >= 255 and i < 274 else 0.0003
 			var samples := PackedFloat32Array()
 			samples.resize(1600)
-			samples.fill(rms)
+			if not speech.is_empty() and i >= start:
+				samples = speech.slice(i * 1600, (i + 1) * 1600)
+				if samples.count(0.0) == 1600:
+					samples.fill(0.00015)
+			else:
+				samples.fill(rms if speech.is_empty() else 0.00015)
 			AcousticBus._consume_samples(samples, 48000)
 			if not s._jumpscare_active:
 				match n:
@@ -167,7 +183,7 @@ func locker(t: float):
 	var leave := smoothstep(2.75, 6.52, t)
 	var back := smoothstep(7.35, 10.45, t)
 	var x := -29.36 + 4.28 * (leave - back)
-	var z := 21.62 + 1.90 * smoothstep(-0.55, 1.7, t) + 0.67 * (leave - back)
+	var z := 21.92 + 1.90 * smoothstep(-0.55, 1.7, t) + 0.67 * (leave - back)
 	var turn := smoothstep(0.65, 1.8, t) - 2 * smoothstep(2.67, 3.8, t) + 2 * smoothstep(6.54, 7.14, t)
 	var key := "walk"
 	if t >= 1.65 and t < 2.95: key = "listen"
@@ -191,7 +207,7 @@ func airlock(t: float):
 
 func glass(t: float):
 	p.touch_move_vec = Vector2.UP * 0.28 if t > 0.08 and t < 2.65 else Vector2.ZERO
-	p.head.rotation.x = -0.19 - 0.18 * smoothstep(0.28, 2.97, t) + 0.31 * smoothstep(4.9, 7.53, t) + 0.12 * smoothstep(8.15, 10.6, t)
+	p.head.rotation.x = -0.115 - 0.17 * smoothstep(0.28, 2.97, t) + 0.31 * smoothstep(4.9, 7.53, t) + 0.12 * smoothstep(8.15, 10.6, t)
 	p.rotation.y = 0.035 - 0.20 * smoothstep(0.18, 2.45, t) + 0.18 * smoothstep(4.64, 6.08, t) + 0.21 * smoothstep(6.8, 7.72, t) - 0.21 * smoothstep(7.85, 8.90, t)
 	var slip := smoothstep(5.18, 6.36, t)
 	var flee := maxf(0, t - 8.46)

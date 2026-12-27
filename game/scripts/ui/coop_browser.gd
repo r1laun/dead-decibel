@@ -37,7 +37,17 @@ var empty: Label
 var _quick_start_btn: Button
 var _auto_launch_on_join := false
 var controls: VBoxContainer
+var _lobby_area: VBoxContainer
+var _suit_btn: Button
 var _mic_button: Button
+var _mic_down_ms := 0
+var _code_button: Button
+var _code_caption: Label
+var _invite_button: Button
+var _launch_button: Button
+var _waiting_label: Label
+var _notice: Label
+var _notice_timer: Timer
 var _speaking_until := {}
 var nick: LineEdit
 var invite: LineEdit
@@ -71,7 +81,7 @@ func label(parent: Control, caption: String, color := DIM, sz := 14) -> Label:
 	var l := Label.new()
 	l.text = caption
 	l.add_theme_font_override("font", hud._font_mono_bold)
-	l.add_theme_font_size_override("font_size", sz)
+	l.add_theme_font_size_override("font_size", sz + 3 if sz < 22 else sz)
 	l.add_theme_color_override("font_color", color)
 	parent.add_child(l)
 	return l
@@ -80,9 +90,9 @@ func label(parent: Control, caption: String, color := DIM, sz := 14) -> Label:
 func button(parent: Control, caption: String, cb: Callable, hot := false) -> Button:
 	var b := Button.new()
 	b.text = caption
-	b.custom_minimum_size.y = 44
+	b.custom_minimum_size.y = 52
 	b.add_theme_font_override("font", hud._font_sans_bold)
-	b.add_theme_font_size_override("font_size", 16)
+	b.add_theme_font_size_override("font_size", 19)
 	b.add_theme_color_override("font_color", PAPER)
 	b.add_theme_color_override("font_hover_color", Color.WHITE)
 	b.add_theme_stylebox_override("normal", hud._make_box(Color("913b27") if hot else Color("18201e"), Color("d26443") if hot else RULE, 2, 12, 6))
@@ -100,7 +110,7 @@ func field(caption: String, limit: int) -> LineEdit:
 	f.max_length = limit
 	f.custom_minimum_size.y = 42
 	f.add_theme_font_override("font", hud._font_mono)
-	f.add_theme_font_size_override("font_size", 15)
+	f.add_theme_font_size_override("font_size", 19)
 	f.add_theme_color_override("font_color", PAPER)
 	f.add_theme_color_override("font_placeholder_color", DIM)
 	f.add_theme_stylebox_override("normal", hud._make_box(Color("090e0e"), RULE, 2, 12, 6))
@@ -114,8 +124,9 @@ func setup(owner_hud) -> void:
 	var dev_local := (not mobile) and OS.get_environment("ECHO7_OPEN_COOP") == "local"
 	mode = LOCAL if dev_local else ONLINE
 	add_theme_stylebox_override("panel", hud._make_box(Color("0d1312fa"), RULE, 2, 25, 22))
-	var root := stack(self, 15)
-	heading = hud._make_drawer_header(root, func(): closed.emit())
+	var root := stack(self, 10)
+	_mic_button = _make_voice_toggle()
+	heading = hud._make_drawer_header(root, close_browser, _mic_button)
 
 	# Pre-entry Co-op Name Gate (shown when player hasn't chosen a callsign yet)
 	_name_gate = stack(root, 14)
@@ -204,7 +215,8 @@ func setup(owner_hud) -> void:
 	divider.color = RULE
 	divider.custom_minimum_size.x = 1
 	body.add_child(divider)
-	controls = stack(body, 12)
+	_build_briefing_controls(root)
+	controls = stack(body, 9)
 	controls.custom_minimum_size.x = 316
 	hint = label(_browser_view, "", DIM, 14)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -233,6 +245,7 @@ func setup(owner_hud) -> void:
 	NetRelay.host_migrated.connect(func(_pid, _name): refresh_texts())
 	NetRelay.relay_error.connect(failed)
 	visibility_changed.connect(func():
+		_sync_overlay()
 		if not is_visible_in_tree():
 			close_udp()
 			if NetRelay.room_code.is_empty() and busy_until:
@@ -294,7 +307,10 @@ func confirm_name_gate(raw_name: String = "") -> String:
 
 
 func open_browser() -> void:
-	if NetRelay.room_code.is_empty() and not busy_until:
+	if not NetRelay.room_code.is_empty():
+		refresh_texts()
+		return
+	if not busy_until:
 		if not SaveState.has_custom_callsign():
 			_gate_suggested_name = SaveState.generate_funny_callsign()
 			if _gate_input != null:
@@ -350,69 +366,46 @@ func refresh_texts() -> void:
 	var joined := not NetRelay.room_code.is_empty()
 	heading.text = tx("Кооператив", "Co-op")
 	_refresh_gate_texts()
-	if joined and _name_gate != null and _name_gate.visible:
-		_name_gate.visible = false
-		if _browser_view != null:
-			_browser_view.visible = true
+	if joined:
+		_name_gate.hide()
+	_lobby_area.visible = joined
+	_mic_button.visible = joined
+	_browser_view.visible = not joined and not _name_gate.visible
+	_sync_overlay()
+	if joined:
+		grow_vertical = GROW_DIRECTION_BOTH
+		hud._anchor_box(self,0,.5,0,.5,28,0,422,0)
+		_code_button.text = NetRelay.room_code
+		_code_button.tooltip_text = Loc.t("COOP_COPY_CODE") if _short_code() else Loc.t("COPY_ROOM_INVITE")
+		_code_caption.text = Loc.t("ROOM_CODE")
+		_invite_button.text = Loc.t("INVITE_FRIENDS")
+		_launch_button.text = Loc.t("BEGIN_MISSION")
+		_launch_button.visible = NetRelay.is_host
+		_waiting_label.text = Loc.t("BRIEFING_WAIT")
+		_waiting_label.visible = not NetRelay.is_host
+		_update_suit()
+		refresh_mic()
+		show_team()
+		return
+	grow_vertical = GROW_DIRECTION_END
+	hud._anchor_box(self,0,0,0,0,394,28,1248,692)
 	refresh.text = tx("Обновить", "Refresh")
-	refresh.visible = not joined
+	refresh.visible = true
 	var names := [tx("127.0.0.1", "127.0.0.1"), tx("Локально (Wi-Fi)", "Local (Wi-Fi)"), tx("Онлайн", "Online")]
 	for i in 3:
 		tabs[i].text = names[i]
-		tabs[i].disabled = joined
+		tabs[i].disabled = false
 		var col := AMBER if i == mode else DIM
 		tabs[i].add_theme_color_override("font_color", col)
 		tabs[i].add_theme_color_override("font_disabled_color", col)
 		var style = hud._make_box(Color("33231d") if i == mode else Color("111816"), col if i == mode else RULE, 2, 10, 6)
 		for state in ["normal", "disabled"]:
 			tabs[i].add_theme_stylebox_override(state, style)
-	_mic_button = null
 	for child in controls.get_children():
 		controls.remove_child(child)
 		child.queue_free()
 	action_buttons.clear()
 	last_list = ""
-	if joined:
-		var use_short_code := (mode == LOCAL) or (mode == ONLINE and target == DEFAULT_INTERNET_SERVER)
-		label(controls, tx("КОД ЛОББИ", "LOBBY CODE"))
-		label(controls, NetRelay.room_code, AMBER, 42)
-		if not use_short_code and not target.is_empty():
-			var addr_lbl := label(controls, target + "#" + NetRelay.room_code, GREEN, 12)
-			addr_lbl.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
-		var share_btn := button(controls, tx("Пригласить друзей", "Invite friends"), share_invite)
-		share_btn.add_theme_color_override("font_color", GREEN)
-		share_btn.add_theme_stylebox_override("normal", hud._make_box(Color("16261f"), GREEN, 2, 12, 6))
-		button(controls, tx("Скопировать код", "Copy code") if use_short_code else tx("Скопировать приглашение", "Copy invite"), copy_invite)
-		_mic_button = button(controls, "", func():
-			if SaveState.mic_mode != SaveState.MIC_PTT or AcousticBus.mic_permission_denied:
-				AcousticBus.toggle_quick_mic()
-				refresh_mic()
-		)
-		_mic_button.draw.connect(func():
-			if is_instance_valid(_mic_button) and AcousticBus.mic_available:
-				_mic_button.draw_rect(Rect2(10, _mic_button.size.y - 6, (_mic_button.size.x - 20) * AcousticBus.mic_level, 3), GREEN)
-		)
-		_mic_button.button_down.connect(func():
-			if SaveState.mic_mode == SaveState.MIC_PTT:
-				AcousticBus.ptt_held = true
-		)
-		_mic_button.button_up.connect(func(): AcousticBus.ptt_held = false)
-		_mic_button.hidden.connect(func(): AcousticBus.ptt_held = false)
-		refresh_mic()
-		if NetRelay.is_host:
-			button(controls, tx("Начать вылазку", "Start match"), func(): launch.emit(), true)
-		button(controls, tx("Покинуть лобби", "Leave lobby"), leave)
-		if NetRelay.is_host:
-			if mode == ONLINE and target == DEFAULT_INTERNET_SERVER:
-				hint.text = tx("Отправьте 4-буквенный код друзьям — или они увидят открытое лобби слева.", "Share the 4-letter code with friends — or they can pick your public lobby on the left.")
-			elif mode == WIFI:
-				hint.text = tx("Друзья в той же сети Wi-Fi увидят лобби слева или могут вставить приглашение.", "Friends on the same Wi-Fi will see your lobby on the left or can paste the invite.")
-			else:
-				hint.text = tx("Отправьте приглашение друзьям.", "Send the invitation to friends.")
-		else:
-			hint.text = tx("Ждём, когда ведущий начнёт игру.", "Waiting for the host to start.")
-		show_team()
-		return
 	nick = field(tx("ПОЗЫВНОЙ", "CALLSIGN"), 16)
 	nick.text = SaveState.callsign
 	nick.text_changed.connect(func(value: String):
@@ -471,24 +464,142 @@ func set_privacy() -> void:
 	b.add_theme_color_override("font_color", GREEN if listed else AMBER)
 
 
+func _make_voice_toggle() -> Button:
+	var mic := Button.new()
+	mic.name = "LobbyMic"
+	mic.custom_minimum_size = Vector2(52,48)
+	mic.expand_icon = true
+	mic.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mic.add_theme_stylebox_override("normal",hud._make_box(Color("101916"),RULE,1,5,4))
+	for state in ["hover","focus","pressed"]:
+		mic.add_theme_stylebox_override(state,hud._make_box(Color("1e3028"),GREEN,1,5,4))
+	mic.pressed.connect(func():
+		if SaveState.mic_mode != SaveState.MIC_PTT or AcousticBus.mic_permission_denied:
+			AcousticBus.toggle_quick_mic()
+			refresh_mic()
+		elif Time.get_ticks_msec() - _mic_down_ms < 240:
+			_show_notice(Loc.t("HOLD_FOR_VOICE"))
+	)
+	mic.button_down.connect(func():
+		_mic_down_ms = Time.get_ticks_msec()
+		if SaveState.mic_mode == SaveState.MIC_PTT:
+			AcousticBus.ptt_held = true
+	)
+	mic.button_up.connect(func(): AcousticBus.ptt_held = false)
+	mic.hidden.connect(func(): AcousticBus.ptt_held = false)
+	mic.draw.connect(func():
+		if AcousticBus.mic_available:
+			mic.draw_rect(Rect2(6,mic.size.y-5,(mic.size.x-12)*AcousticBus.mic_level,3),GREEN)
+	)
+	return mic
+
+
 func refresh_mic() -> void:
-	if not is_instance_valid(_mic_button):
+	if not is_instance_valid(_mic_button) or not _mic_button.visible:
 		return
-	var caption: String = hud.mic_status_text()
-	if SaveState.mic_mode == SaveState.MIC_AUTO and AcousticBus.mic_available:
-		caption = tx("Вкл ●", "On ●")
-	_mic_button.text = "%s: %s" % [Loc.t("SET_MIC"), caption]
-	_mic_button.add_theme_font_size_override("font_size", 13 if caption.length() > 20 else 16)
-	_mic_button.add_theme_color_override("font_color", GREEN if AcousticBus.mic_available else AMBER)
+	var fault := AcousticBus.mic_state in [AcousticBus.MicState.DENIED,AcousticBus.MicState.SILENT,AcousticBus.MicState.FAILED]
+	var muted := SaveState.mic_mode == SaveState.MIC_OFF or fault
+	_mic_button.icon = AssetLibrary.get_icon("ui_mic_off" if muted else "ui_mic")
+	_mic_button.tooltip_text = Loc.t("SET_MIC") + " · " + hud.mic_status_text()
+	_mic_button.add_theme_color_override("icon_normal_color",AMBER if muted else GREEN)
+	_mic_button.queue_redraw()
+	if fault and is_visible_in_tree():
+		_show_notice(hud.mic_status_text())
+
+
+func _build_briefing_controls(root: Control) -> void:
+	_lobby_area = stack(root,14)
+	_lobby_area.hide()
+	_mic_button.hide()
+	_code_button = button(_lobby_area,"",copy_invite)
+	_code_button.name = "RoomCode"
+	_code_button.custom_minimum_size.y = 78
+	_code_button.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_code_button.add_theme_font_override("font",hud._font_mono_bold)
+	_code_button.add_theme_font_size_override("font_size",38)
+	_code_button.add_theme_color_override("font_color",AMBER)
+	for state in ["normal","hover","pressed","focus"]:
+		var plate: StyleBoxFlat = hud._make_box(Color("0a100e") if state == "normal" else Color("20271e"),RULE if state == "normal" else AMBER,1,14,6)
+		plate.content_margin_right = 56
+		_code_button.add_theme_stylebox_override(state,plate)
+	_code_caption = label(_code_button,"",DIM,14)
+	_code_caption.uppercase = true
+	_code_caption.mouse_filter = MOUSE_FILTER_IGNORE
+	_code_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hud._anchor_box(_code_caption,0,0,.5,1,14,0,0,0)
+	_code_button.draw.connect(func():
+		var p := Vector2(_code_button.size.x-38, _code_button.size.y*.5-8)
+		_code_button.draw_rect(Rect2(p+Vector2(6,-6),Vector2(16,20)),AMBER,false,2)
+		_code_button.draw_rect(Rect2(p,Vector2(16,20)),Color("101512"))
+		_code_button.draw_rect(Rect2(p,Vector2(16,20)),AMBER,false,2)
+	)
+	_invite_button = button(_lobby_area,"",share_invite)
+	_invite_button.add_theme_color_override("font_color",Color("b9efce"))
+	_invite_button.add_theme_stylebox_override("normal",hud._make_box(Color("14291f"),Color("588a6c"),1,12,8))
+	_invite_button.add_theme_stylebox_override("hover",hud._make_box(Color("204533"),GREEN,1,12,8))
+	_launch_button = button(_lobby_area, "", _begin_mission, true)
+	for action in [_invite_button,_launch_button]:
+		action.custom_minimum_size.y = 68
+		action.add_theme_font_size_override("font_size",23)
+	_waiting_label = label(_lobby_area,"",DIM,16)
+	_waiting_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_waiting_label.custom_minimum_size.y = 48
+
+	# Controls outside the card are siblings in the menu canvas. Keep them
+	# clear of the crew, including on wide displays.
+	_suit_btn = button(get_parent(),"",_next_suit)
+	_suit_btn.hide()
+	_suit_btn.add_theme_font_size_override("font_size",18)
+	_suit_btn.add_theme_stylebox_override("normal",hud._make_box(Color("0b1211ed"),Color("667466"),1,14,8))
+	hud._anchor_box(_suit_btn,.5,1,.5,1,48,-83,352,-25)
+	_notice = label(get_parent(),"",GREEN,15)
+	_notice.hide()
+	_notice.mouse_filter = MOUSE_FILTER_IGNORE
+	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_notice.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_notice.add_theme_stylebox_override("normal",hud._make_box(Color("101e18fa"),Color("56775e"),1,12,8))
+	hud._anchor_box(_notice,0,.5,0,.5,28,202,422,254)
+	_notice_timer = Timer.new()
+	_notice_timer.one_shot = true
+	_notice_timer.timeout.connect(_notice.hide)
+	add_child(_notice_timer)
+
+
+func _begin_mission() -> void:
+	if NetRelay.is_host and not NetRelay.room_code.is_empty():
+		launch.emit()
+
+
+func _sync_overlay() -> void:
+	var in_room := not NetRelay.room_code.is_empty() and is_visible_in_tree()
+	_suit_btn.visible = in_room
+	if not in_room:
+		_notice_timer.stop()
+		_notice.hide()
+
+
+func _show_notice(message: String) -> void:
+	if not is_visible_in_tree() or NetRelay.room_code.is_empty():
+		return
+	_notice.text = message
+	_notice.show()
+	_notice_timer.start(2.2)
+
+
+func _update_suit() -> void:
+	_suit_btn.text = "%s   ·   %d / 4" % [Loc.t("SUIT_CHOICE"), SaveState.robot_skin+1]
+
+
+func _next_suit() -> void:
+	SaveState.robot_skin = (SaveState.robot_skin+1) % RemoteListener.ROBOT_MODELS.size()
+	SaveState.save_profile()
+	_update_suit()
+	NetRelay.broadcast_local_player_state({"suit": SaveState.robot_skin,"callsign": SaveState.callsign})
 
 
 func show_team() -> void:
-	var members := [{"host":SaveState.callsign, "code":tx("ВЫ", "YOU")}]
-	var now := Time.get_ticks_msec()
-	for pid in NetRelay.peers:
-		var speaking := int(_speaking_until.get(pid, 0)) > now
-		members.append({"host":NetRelay.peers[pid].get("callsign", "?"), "code":")))" if speaking else ""})
-	show_rooms(members, true)
+	heading.text = "%s   %d / 4" % [Loc.t("CREW"), NetRelay.peers.size()+1]
 
 
 func show_rooms(items: Array, team := false) -> void:
@@ -544,31 +655,32 @@ func quick_start_public() -> void:
 	create()
 
 
+func _short_code() -> bool:
+	return mode == LOCAL or (mode == ONLINE and target == DEFAULT_INTERNET_SERVER)
+
+
 func share_invite() -> void:
 	if NetRelay.room_code.is_empty():
 		return
-	var use_short_code := (mode == LOCAL) or (mode == ONLINE and target == DEFAULT_INTERNET_SERVER)
-	var msg := AndroidDevice.build_invite_message(NetRelay.room_code, "" if use_short_code else target, Loc.current_lang)
+	var msg := AndroidDevice.build_invite_message(NetRelay.room_code, "" if _short_code() else target, Loc.current_lang)
 	if DisplayServer.get_name() != "headless":
 		DisplayServer.clipboard_set(msg)
-	var opened := AndroidDevice.share_text(tx("Пригласить в Dead Decibel", "Invite to Dead Decibel"), msg)
-	if opened:
-		hint.text = tx("Выберите мессенджер, чтобы отправить код и ссылку на игру.", "Pick an app to send the room code and Play Store link.")
-	elif OS.has_feature("web"):
-		hint.text = tx("Код комнаты скопирован. Отправьте другу.", "Room code copied. Send it to a friend.")
-	else:
-		hint.text = tx("Приглашение с кодом и ссылкой скопировано. Отправьте другу.", "Invite with code and Play Store link copied. Send it to a friend.")
+	if not AndroidDevice.share_text(Loc.t("INVITE_FRIENDS"),msg):
+		_show_notice(Loc.t("INVITE_COPIED"))
 
 
 func copy_invite() -> void:
-	var use_short_code := (mode == LOCAL) or (mode == ONLINE and target == DEFAULT_INTERNET_SERVER)
-	NetRelay.copy_invite_to_clipboard("" if use_short_code else target)
-	hint.text = tx("Код лобби скопирован. Отправьте его другу.", "Lobby code copied. Share it with a friend.") if use_short_code else tx("Приглашение скопировано. Другу нужно вставить его на той же вкладке.", "Invite copied. Paste it on the same tab to join.")
+	var copied := NetRelay.copy_invite_to_clipboard("" if _short_code() else target)
+	if not copied.is_empty():
+		_show_notice(Loc.t("CODE_COPIED" if _short_code() else "INVITE_COPIED"))
 
 
-func leave() -> void:
-	cancel()
-	open_browser()
+func close_browser() -> void:
+	# Hide first so the lobby stops microphone capture and buffered peer audio
+	# before leaving the room disposes of its listeners.
+	closed.emit()
+	if not NetRelay.room_code.is_empty() or busy_until:
+		cancel()
 
 
 func valid_address(addr: String) -> bool:

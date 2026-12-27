@@ -22,36 +22,26 @@ float signal_hash(vec2 p) {
 	return fract((q.x + q.y) * q.z);
 }
 
-// A failed row repeats a nearby portion of the scene. Only the two edge strips
-// sample the displaced image. Controls and camera timing stay independent.
-vec3 damaged_rows(vec3 base, vec2 uv, float edge) {
-	float side = step(0.5, uv.x);
-	float tick = floor(time_sec * 12.0) * (1.0 - reduce_motion);
-	float beat = floor(tick / 9.0);
-	float burst = 1.0 - smoothstep(1.0, 3.5, mod(tick + side * 3.0, 9.0));
-	float frame = beat * 4.0 + min(mod(tick, 9.0), 2.0) + side * 137.0;
-	float row = floor(uv.y * 53.0);
-	float seed = signal_hash(vec2(row, frame));
-	float band = step(.75, seed);
-	float line = signal_hash(vec2(floor(uv.y * 360.0), frame));
-	float reach = .045 + .135 * signal_hash(vec2(row + 37.0, frame));
-	float mask = (1.0 - smoothstep(reach * .65, reach, edge)) * visor_damage;
-	float power = mask * mix(.46 + .54 * burst, .32, reduce_motion);
-	float tear = max(band, step(.96, line));
-	float direction = 1.0 - 2.0 * side;
-	vec2 src = uv;
-	src.x += direction * (.012 + .051 * seed) * tear * power * (1.0 - reduce_motion);
-	src.y = mix(uv.y, floor(uv.y * 180.0) / 180.0, tear * power);
-	float split = direction * (.002 + tear * .007) * power;
-	vec3 echo = texture(screen_texture, src).rgb;
-	echo.r = texture(screen_texture, src + vec2(split, 0.0)).r;
-	echo.b = texture(screen_texture, src - vec2(split, 0.0)).b;
-	float block = signal_hash(vec2(floor(uv.x * 98.0) + frame, floor(uv.y * 184.0)));
-	vec3 tint = mix(vec3(.13,.75,.81), vec3(.91,.24,.15), step(.66, seed));
-	float dropout = step(.84, line) * step(.38, block) + .18 * band;
-	vec3 result = mix(base, echo, power * (.32 + .62 * tear));
-	result += power * tint * (dropout * .46 + .10 * block * band);
-	return result;
+// A leaking perimeter seal and two permanent, forked fractures in the visor.
+float fissure(vec2 p, vec2 a, vec2 b) {
+	vec2 d = b - a;
+	float t = clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0);
+	return 1.0 - smoothstep(.0002, .0017, length(p - a - d * t));
+}
+
+vec3 cracked_visor(vec3 base, vec2 uv, float edge) {
+	vec2 p = uv.x < .5 ? uv : 1.0 - uv;
+	p.y += .14 * step(.5, uv.x);
+	vec2 a = vec2(.048, .31);
+	vec2 b = vec2(.078, .33);
+	float crack = fissure(p, vec2(-.01, .23), a) + fissure(p, a, b)
+		+ fissure(p, b, vec2(.15, .46)) + fissure(p, a, vec2(.062, .41))
+		+ fissure(p, b, vec2(.097, .27));
+	float pulse = .5 + .5 * sin(time_sec * 4.7) * (1.0 - reduce_motion);
+	float seal = (1.0 - smoothstep(.0, .17, edge)) * visor_damage;
+	vec3 resin = vec3(.27 + .09 * pulse, .046, .016);
+	return mix(base, resin, seal * (.53 + .22 * pulse))
+		+ vec3(.84, .77, .58) * min(crack, 1.0) * seal;
 }
 
 void fragment() {
@@ -99,7 +89,7 @@ void fragment() {
 
 	float edge = min(uv.x, 1.0 - uv.x);
 	if (visor_damage > 0.0 && edge < .18) {
-		col = damaged_rows(col, uv, edge);
+		col = cracked_visor(col, uv, edge);
 	}
 	COLOR = vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0);
 }

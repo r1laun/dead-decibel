@@ -222,6 +222,7 @@ func copy_invite_to_clipboard(address: String = "") -> String:
 func broadcast_local_player_state(state: Dictionary) -> void:
 	if room_code.is_empty() or ws == null or ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return
+	state["voice16"] = true
 	_send_json({
 		"t": "player_state",
 		"player_id": SaveState.player_id,
@@ -413,9 +414,9 @@ func _handle_packet(msg: Dictionary) -> void:
 			var pid := str(msg.get("player_id", ""))
 			if not _app_paused and not room_code.is_empty() and peers.has(pid) and pid != SaveState.player_id:
 				var b64 := str(msg.get("b64", ""))
-				if b64.length() == ceili(AcousticBus.VOICE_PACKET_SAMPLES / 3.0) * 4:
+				if b64.length() in [ceili(AcousticBus.VOICE_PACKET_SAMPLES / 3.0) * 4, ceili(AcousticBus.WIDE_PACKET_SAMPLES / 3.0) * 4]:
 					var raw := Marshalls.base64_to_raw(b64)
-					if raw.size() == AcousticBus.VOICE_PACKET_SAMPLES:
+					if raw.size() in [AcousticBus.VOICE_PACKET_SAMPLES,AcousticBus.WIDE_PACKET_SAMPLES]:
 						peer_voice_received.emit(pid, raw, clampf(float(msg.get("lvl", 0.5)), 0.0, 1.0))
 
 		"game_event":

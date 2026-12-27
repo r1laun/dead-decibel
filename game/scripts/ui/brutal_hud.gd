@@ -129,17 +129,17 @@ class AcousticScopeControl extends Control:
 			var glitch_sym := ""
 			if chase_flare > 0.25 and (tick_i % 3 == 0):
 				glitch_sym = "!" if (tick_i % 2 == 0) else "#"
-			var baseline_y := sz.y * 0.5 + 4.5
+			var baseline_y := sz.y * 0.5 + 6.0
 			var f_bold := mono_bold if mono_bold != null else mono_font
-			var left_str := "> " + tag_left + glitch_sym
+			var left_str := tag_left + glitch_sym
 			var db_val := clampi(int(round(nl_cur * 96.0)), 0, 99)
 			var db_str := "%02d dB" % db_val
-			var bar_w := mono_font.get_string_size(bar_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-			var db_w := f_bold.get_string_size(db_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			var bar_w := mono_font.get_string_size(bar_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+			var db_w := f_bold.get_string_size(db_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
 			var bar_x := roundf((sz.x - bar_w) * 0.5)
-			draw_string(f_bold, Vector2(10.0, baseline_y), left_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(trace_col, 0.94))
-			draw_string(mono_font, Vector2(bar_x, baseline_y), bar_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(trace_col, 0.92))
-			draw_string(f_bold, Vector2(sz.x - 10.0 - db_w, baseline_y), db_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, trace_col)
+			draw_string(f_bold, Vector2(10.0, baseline_y), left_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(trace_col, 0.94))
+			draw_string(mono_font, Vector2(bar_x, baseline_y), bar_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(trace_col, 0.92))
+			draw_string(f_bold, Vector2(sz.x - 10.0 - db_w, baseline_y), db_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, trace_col)
 
 
 class AsciiCctvStampControl extends Control:
@@ -382,12 +382,8 @@ var player: ListenerPlayer = null
 var minimap: LoSMinimapControl = null
 var _ascii_cctv_stamp: AsciiCctvStampControl = null
 var _ascii_glitch_overlay: AsciiGlitchOverlay = null
-var _radio: Button
-var _message: Label
 var _transmission := 0
 var _radio_wait := 0.0
-var _signal_time := 0.0
-var _signal_accum: float = 0.0
 
 # Typography & Theme
 var _theme: Theme
@@ -472,6 +468,15 @@ var _how_title_lbl: Label
 var _how_body_lbl: Label
 var _manual_key_rows: Array[Dictionary] = []
 var _manual_keys_grid: GridContainer
+const Sketch = preload("res://scripts/ui/field_sketch.gd")
+var _how_sketch: Sketch
+var _tut_sketch: Sketch
+var _how_page := 1
+var _how_index: Label
+var _page_buttons: Array[Button] = []
+var _welcome: ColorRect
+var _menu_nav: Control
+var _monster_window: Control
 
 # --- Diegetic In-Game HUD widgets ---
 var _btn_pause: Button
@@ -539,6 +544,7 @@ var _tut_body_lbl: Label
 var _tut_next_btn: Button
 var _tut_skip_btn: Button
 var _tut_active: bool = false
+var _page_time := 0.0
 var _tut_step: int = 0
 
 # Mobile Touch Controls
@@ -547,9 +553,9 @@ var _touch_controls_visible: bool = false
 var _joy_base: Control
 var _joy_knob: Control
 var _joy_sprinting: bool = false
-const ACTION_SIZE := Vector2(84, 84)
-const THUMB_ORIGIN := Vector2(-290, -266)
-const ACTION_PITCH := 100.0
+const ACTION_SIZE := Vector2(96, 96)
+const THUMB_ORIGIN := Vector2(-308, -282)
+const ACTION_PITCH := 112.0
 var _btn_sprint: Button
 var _btn_fan: Button
 var _btn_flashlight: Button
@@ -569,6 +575,7 @@ var _tap_ripple_timer: float = 0.0
 # Safe Keypad Modal
 var _safe_title_lbl: Label
 var _safe_display_lbl: Label
+var relay_pending := false
 var _safe_hint_lbl: Label
 var _safe_entered: String = ""
 
@@ -606,6 +613,7 @@ func _ready() -> void:
 	layer = 10
 	_load_fonts_and_build_theme()
 	_build_all_ui()
+	get_viewport().size_changed.connect(_restore_touch)
 	Loc.language_changed.connect(func(_l: String): refresh_texts())
 	AcousticBus.mic_state_changed.connect(_on_mic_state_changed)
 	NetRelay.room_joined.connect(func(_code, _host): _sync_menu_mic())
@@ -677,6 +685,8 @@ func _load_fonts_and_build_theme() -> void:
 	_theme.set_type_variation(&"VoiceLabel", &"Label")
 	_theme.set_color("font_color", &"VoiceLabel", COL_PAPER)
 	_theme.set_type_variation(&"VoicePercent", &"Label")
+	_theme.set_font_size("font_size", &"VoiceLabel", 19)
+	_theme.set_font_size("font_size", &"VoicePercent", 19)
 	_theme.set_color("font_color", &"VoicePercent", COL_SODIUM)
 	_theme.set_font("font", &"VoicePercent", _font_mono_bold)
 
@@ -845,7 +855,7 @@ func _style_button(btn: Button, primary_cta: bool = false, selected: bool = fals
 		btn.add_theme_color_override("font_pressed_color", COL_SODIUM)
 		btn.add_theme_color_override("font_disabled_color", COL_PAPER_MUTE)
 		btn.add_theme_font_override("font", _font_mono_bold)
-		btn.add_theme_font_size_override("font_size", 17)
+		btn.add_theme_font_size_override("font_size", 21)
 	else:
 		var bg := COL_PANEL_HI if selected else COL_PANEL
 		var brd := Color(COL_SODIUM, 0.90) if selected else COL_RULE_STRONG
@@ -858,7 +868,7 @@ func _style_button(btn: Button, primary_cta: bool = false, selected: bool = fals
 		btn.add_theme_color_override("font_pressed_color", COL_SODIUM)
 		btn.add_theme_color_override("font_disabled_color", COL_PAPER_MUTE)
 		btn.add_theme_font_override("font", _font_mono_bold if selected else _font_mono)
-		btn.add_theme_font_size_override("font_size", 15)
+		btn.add_theme_font_size_override("font_size", 19)
 
 
 func _style_nav_switch(btn: Button, active: bool) -> void:
@@ -869,7 +879,8 @@ func _style_nav_switch(btn: Button, active: bool) -> void:
 	var accent := Color("ff4b3e") if is_quit else (Color("7be098") if is_coop else Color("ff6944"))
 	var ink := Color("fff5e4") if active else (Color("d9a396") if is_quit else (Color("e8e5d3") if is_primary else Color("bcc2b0")))
 	btn.add_theme_font_override("font", _font_sans_bold)
-	btn.add_theme_font_size_override("font_size", 20 if is_primary else 17)
+	btn.add_theme_font_size_override("font_size", 26 if is_primary else 23)
+	btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	btn.add_theme_color_override("font_color", ink)
 	btn.add_theme_color_override("font_hover_color", Color("ff6e62") if is_quit else Color("fff7e8"))
 	btn.add_theme_color_override("font_pressed_color", accent)
@@ -884,14 +895,14 @@ func _style_nav_switch(btn: Button, active: bool) -> void:
 	var brd_hov := Color(accent.r, accent.g, accent.b, 0.62)
 
 	var s_norm := _make_box(bg_act if active else bg_idle, brd_act if active else brd_idle, 2, 16, 0, 1)
-	s_norm.content_margin_left = 34
-	s_norm.content_margin_right = 54
+	s_norm.content_margin_left = 16
+	s_norm.content_margin_right = 16
 	var s_hov := _make_box(bg_hov, brd_hov, 2, 16, 0, 1)
-	s_hov.content_margin_left = 34
-	s_hov.content_margin_right = 54
+	s_hov.content_margin_left = 16
+	s_hov.content_margin_right = 16
 	var s_prs := _make_box(bg_prs, brd_act, 2, 16, 0, 1)
-	s_prs.content_margin_left = 34
-	s_prs.content_margin_right = 54
+	s_prs.content_margin_left = 16
+	s_prs.content_margin_right = 16
 	btn.add_theme_stylebox_override("normal", s_norm)
 	btn.add_theme_stylebox_override("hover", s_hov)
 	btn.add_theme_stylebox_override("focus", s_hov)
@@ -908,7 +919,6 @@ func _style_nav_switch(btn: Button, active: bool) -> void:
 				return
 			var on := btn.is_hovered() or btn.has_focus() or bool(btn.get_meta("nav_active"))
 			var acc: Color = btn.get_meta("nav_accent", Color("ff6944"))
-			var tag: String = str(btn.get_meta("nav_tag", ""))
 			var k: String = str(btn.get_meta("nav_kind", "secondary"))
 			var y := sz.y * 0.5
 
@@ -927,21 +937,6 @@ func _style_nav_switch(btn: Button, active: bool) -> void:
 				var rail_h := 22.0 if (k == "primary" or k == "coop") else 14.0
 				btn.draw_rect(Rect2(0.0, y - rail_h * 0.5, 3.0, rail_h), Color(acc.r, acc.g, acc.b, 0.55), true)
 
-			# Crisp chevron or exit mark at x=15..22
-			var glyph_col := acc if on else Color(acc.r, acc.g, acc.b, 0.62)
-			if k == "quit":
-				btn.draw_line(Vector2(14.0, y - 4.5), Vector2(23.0, y + 4.5), glyph_col, 1.9, true)
-				btn.draw_line(Vector2(23.0, y - 4.5), Vector2(14.0, y + 4.5), glyph_col, 1.9, true)
-			else:
-				var shift := 2.0 if on else 0.0
-				btn.draw_line(Vector2(14.0 + shift, y - 5.5), Vector2(20.5 + shift, y), glyph_col, 2.0, true)
-				btn.draw_line(Vector2(20.5 + shift, y), Vector2(14.0 + shift, y + 5.5), glyph_col, 2.0, true)
-
-			# Right-aligned monospace tactical index badge (01..04 / ESC)
-			if not tag.is_empty() and _font_mono_bold != null:
-				var tag_col := Color(acc.r, acc.g, acc.b, 0.92) if on else Color(0.68, 0.72, 0.60, 0.36)
-				btn.draw_string(_font_mono_bold, Vector2(sz.x - 42.0, y + 4.5), tag, HORIZONTAL_ALIGNMENT_RIGHT, 30.0, 11, tag_col)
-
 			# Sharp corner ticks on right edge when hovered/active
 			if on:
 				var tk := 6.0
@@ -953,35 +948,15 @@ func _style_nav_switch(btn: Button, active: bool) -> void:
 	btn.queue_redraw()
 
 
-func _radio_text() -> void:
-	var ru := Loc.current_lang == "ru"
-	_radio.text = "Дать сигнал" if ru else "Send pulse"
-	var lines := ["РАЦИЯ    /    ТИШИНА", "«Седьмой, вы меня слышите?»", "«Эту линию обрезали вчера.»", "«Зачем ты позвал меня?»"] if ru else ["RADIO    /    SILENCE", "“Seven, can you hear me?”", "“They cut this line yesterday.”", "“Why did you call me?”"]
-	_message.text = lines[_transmission]
-	_message.modulate = Color("ff7450") if _transmission == 3 else Color("c2cab2")
-
-
 func _send_pulse() -> void:
 	if _radio_wait > 0.0 or not _menu_root.is_visible_in_tree():
 		return
 	_transmission = _transmission % 3 + 1
 	_radio_wait = 1.0
-	_radio_text()
 	radio_pulsed.emit(_transmission)
 
 
-func _draw_signal() -> void:
-	var hot := _radio.is_hovered() or _radio.has_focus() or _radio_wait > 0.0
-	var col := Color("ff6745") if hot else Color("c4573b")
-	var t := 0.0 if _get_reduce_motion() else _signal_time
-	for i in 46:
-		var x := 166.0 + 3.0 * i
-		var env := pow(absf(sin(i * 0.14 - t * 1.2)), 5)
-		var h := 1.0 + env * (14.0 if hot else 8.0) * absf(cos(i * 7.6 + t * 4.0))
-		_radio.draw_line(Vector2(x,24-h), Vector2(x,24+h), col, 1.6)
-
-
-func _make_drawer_header(parent: VBoxContainer, on_close: Callable) -> Label:
+func _make_drawer_header(parent: VBoxContainer, on_close: Callable, extra: Button = null) -> Label:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	parent.add_child(row)
@@ -993,9 +968,12 @@ func _make_drawer_header(parent: VBoxContainer, on_close: Callable) -> Label:
 	title_lbl.add_theme_font_size_override("font_size", 26)
 	title_lbl.add_theme_color_override("font_color", COL_PAPER)
 	row.add_child(title_lbl)
+	if extra != null:
+		row.add_child(extra)
 
 	var close_btn := Button.new()
-	close_btn.custom_minimum_size = Vector2(36, 36)
+	close_btn.name = "CloseDrawer"
+	close_btn.custom_minimum_size = Vector2(48, 48)
 	close_btn.text = ""
 	close_btn.add_theme_stylebox_override("normal", _make_box(COL_INK, COL_RULE_STRONG, 2, 0, 0, 1))
 	close_btn.add_theme_stylebox_override("hover", _make_box(COL_PANEL_HI, COL_SODIUM, 2, 0, 0, 1))
@@ -1209,11 +1187,13 @@ func _build_main_menu() -> void:
 			_send_pulse()
 	)
 	_menu_root.add_child(window)
+	_monster_window = window
 
 	var left_col := VBoxContainer.new()
-	_anchor_box(left_col, 0.0, 0.0, 0.0, 1.0, 54.0, 44.0, 364.0, -36.0)
+	_anchor_box(left_col, 0.0, 0.0, 0.0, 1.0, 38.0, 32.0, 370.0, -20.0)
 	left_col.add_theme_constant_override("separation", 8)
 	_menu_root.add_child(left_col)
+	_menu_nav = left_col
 
 
 	_menu_title_lbl = Label.new()
@@ -1242,21 +1222,17 @@ func _build_main_menu() -> void:
 	left_col.add_child(spacer)
 
 	_btn_nav_solo = Button.new()
-	_btn_nav_solo.custom_minimum_size = Vector2(0, 54)
-	_btn_nav_solo.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_btn_nav_solo.custom_minimum_size = Vector2(0, 64)
 	_btn_nav_solo.set_meta("nav_kind", "primary")
-	_btn_nav_solo.set_meta("nav_tag", "01")
 	_style_nav_switch(_btn_nav_solo, false)
-	_btn_nav_solo.pressed.connect(func(): _switch_menu_card("solo"))
+	_btn_nav_solo.pressed.connect(func(): _switch_menu_card("" if _active_menu_tab == "solo" else "solo"))
 	left_col.add_child(_btn_nav_solo)
 
 	_btn_nav_coop = Button.new()
-	_btn_nav_coop.custom_minimum_size = Vector2(0, 54)
-	_btn_nav_coop.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_btn_nav_coop.custom_minimum_size = Vector2(0, 64)
 	_btn_nav_coop.set_meta("nav_kind", "coop")
-	_btn_nav_coop.set_meta("nav_tag", "02")
 	_style_nav_switch(_btn_nav_coop, false)
-	_btn_nav_coop.pressed.connect(func(): _switch_menu_card("coop"))
+	_btn_nav_coop.pressed.connect(func(): _switch_menu_card("" if _active_menu_tab == "coop" else "coop"))
 	left_col.add_child(_btn_nav_coop)
 
 	var nav_sep := ColorRect.new()
@@ -1265,21 +1241,17 @@ func _build_main_menu() -> void:
 	left_col.add_child(nav_sep)
 
 	_btn_nav_settings = Button.new()
-	_btn_nav_settings.custom_minimum_size = Vector2(0, 46)
-	_btn_nav_settings.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_btn_nav_settings.custom_minimum_size = Vector2(0, 64)
 	_btn_nav_settings.set_meta("nav_kind", "secondary")
-	_btn_nav_settings.set_meta("nav_tag", "03")
 	_style_nav_switch(_btn_nav_settings, false)
-	_btn_nav_settings.pressed.connect(func(): _switch_menu_card("settings"))
+	_btn_nav_settings.pressed.connect(func(): _switch_menu_card("" if _active_menu_tab == "settings" else "settings"))
 	left_col.add_child(_btn_nav_settings)
 
 	_btn_nav_how = Button.new()
-	_btn_nav_how.custom_minimum_size = Vector2(0, 46)
-	_btn_nav_how.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_btn_nav_how.custom_minimum_size = Vector2(0, 64)
 	_btn_nav_how.set_meta("nav_kind", "secondary")
-	_btn_nav_how.set_meta("nav_tag", "04")
 	_style_nav_switch(_btn_nav_how, false)
-	_btn_nav_how.pressed.connect(func(): _switch_menu_card("how"))
+	_btn_nav_how.pressed.connect(func(): _switch_menu_card("" if _active_menu_tab == "how" else "how"))
 	left_col.add_child(_btn_nav_how)
 
 	var quit_gap := Control.new()
@@ -1288,41 +1260,18 @@ func _build_main_menu() -> void:
 	left_col.add_child(quit_gap)
 
 	_btn_nav_quit = Button.new()
-	_btn_nav_quit.custom_minimum_size = Vector2(0, 44)
-	_btn_nav_quit.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_btn_nav_quit.custom_minimum_size = Vector2(0, 64)
 	_btn_nav_quit.set_meta("nav_kind", "quit")
-	_btn_nav_quit.set_meta("nav_tag", "05")
 	_style_nav_switch(_btn_nav_quit, false)
 	_btn_nav_quit.pressed.connect(_on_quit_pressed)
 	_btn_nav_quit.visible = not OS.has_feature("web")
 	left_col.add_child(_btn_nav_quit)
 
-	var flex_spacer := Control.new()
-	flex_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_col.add_child(flex_spacer)
-	_message = Label.new()
-	_message.add_theme_font_override("font", _font_mono)
-	_message.add_theme_font_size_override("font_size", 15)
-	left_col.add_child(_message)
-	_radio = Button.new()
-	_radio.custom_minimum_size.y = 48
-	_radio.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_radio.flat = true
-	_radio.add_theme_font_override("font", _font_mono_bold)
-	_radio.add_theme_font_size_override("font_size", 16)
-	_radio.add_theme_color_override("font_color", Color("ff7450"))
-	_radio.add_theme_color_override("font_hover_color", COL_PAPER)
-	for state in ["normal","hover","pressed","focus"]:
-		_radio.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-	_radio.pressed.connect(_send_pulse)
-	_radio.draw.connect(_draw_signal)
-	left_col.add_child(_radio)
-
 	var drawer_style := _make_box(Color("0c110df5"), Color("624336"), 0, 22, 18, 1)
 
 	# A) SOLO CLEARANCE DRAWER (kept within x = 402..850 so Listener-07 stays unobstructed on the right!)
 	_card_solo = PanelContainer.new()
-	_anchor_box(_card_solo, 0.0, 0.0, 0.0, 0.0, 402.0, 46.0, 850.0, 476.0)
+	_anchor_box(_card_solo, 0.0, 0.0, 0.0, 0.0, 402.0, 46.0, 958.0, 540.0)
 	_card_solo.add_theme_stylebox_override("panel", drawer_style)
 	_attach_corner_ticks(_card_solo, Color("e06443"), 10.0, 1.0)
 	_card_solo.visible = false
@@ -1340,7 +1289,7 @@ func _build_main_menu() -> void:
 		db.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		db.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_style_button(db, false, d_idx == SaveState.difficulty)
-		db.add_theme_font_size_override("font_size", 15)
+		db.add_theme_font_size_override("font_size", 19)
 		var captured := d_idx
 		db.draw.connect(func():
 			var sel := (captured == SaveState.difficulty)
@@ -1386,7 +1335,7 @@ func _build_main_menu() -> void:
 
 	# C) SETTINGS CONSOLE (Language Switch lives ONLY here)
 	_card_settings = PanelContainer.new()
-	_anchor_box(_card_settings, 0.0, 0.0, 0.0, 0.0, 402.0, 32.0, 916.0, 684.0)
+	_anchor_box(_card_settings, 0.0, 0.0, 0.0, 0.0, 402.0, 32.0, 1050.0, 688.0)
 	_card_settings.add_theme_stylebox_override("panel", drawer_style)
 	_attach_corner_ticks(_card_settings, Color("e06443"), 10.0, 1.0)
 	_card_settings.visible = false
@@ -1402,12 +1351,12 @@ func _build_main_menu() -> void:
 	stv.add_child(sens_row)
 	_lbl_sens = Label.new()
 	_lbl_sens.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_lbl_sens.add_theme_font_size_override("font_size", 16)
+	_lbl_sens.add_theme_font_size_override("font_size", 20)
 	_lbl_sens.add_theme_color_override("font_color", COL_PAPER)
 	sens_row.add_child(_lbl_sens)
 	_val_sens_lbl = Label.new()
 	_val_sens_lbl.add_theme_font_override("font", _font_mono_bold)
-	_val_sens_lbl.add_theme_font_size_override("font_size", 16)
+	_val_sens_lbl.add_theme_font_size_override("font_size", 20)
 	_val_sens_lbl.add_theme_color_override("font_color", COL_SODIUM)
 	sens_row.add_child(_val_sens_lbl)
 
@@ -1428,12 +1377,12 @@ func _build_main_menu() -> void:
 	stv.add_child(vol_row)
 	_lbl_vol = Label.new()
 	_lbl_vol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_lbl_vol.add_theme_font_size_override("font_size", 16)
+	_lbl_vol.add_theme_font_size_override("font_size", 20)
 	_lbl_vol.add_theme_color_override("font_color", COL_PAPER)
 	vol_row.add_child(_lbl_vol)
 	_val_vol_lbl = Label.new()
 	_val_vol_lbl.add_theme_font_override("font", _font_mono_bold)
-	_val_vol_lbl.add_theme_font_size_override("font_size", 16)
+	_val_vol_lbl.add_theme_font_size_override("font_size", 20)
 	_val_vol_lbl.add_theme_color_override("font_color", COL_SODIUM)
 	vol_row.add_child(_val_vol_lbl)
 
@@ -1466,7 +1415,7 @@ func _build_main_menu() -> void:
 	_btn_gyro.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_gyro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style_button(_btn_gyro, false, SaveState.gyro_enabled)
-	_btn_gyro.add_theme_font_size_override("font_size", 15)
+	_btn_gyro.add_theme_font_size_override("font_size", 19)
 	_btn_gyro.pressed.connect(func():
 		SynthAudio.play_2d("ui_click", -5.0)
 		SaveState.gyro_enabled = not SaveState.gyro_enabled
@@ -1480,7 +1429,7 @@ func _build_main_menu() -> void:
 	_btn_haptics.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_haptics.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style_button(_btn_haptics, false, SaveState.haptics_enabled)
-	_btn_haptics.add_theme_font_size_override("font_size", 15)
+	_btn_haptics.add_theme_font_size_override("font_size", 19)
 	_btn_haptics.pressed.connect(func():
 		SynthAudio.play_2d("ui_click", -5.0)
 		SaveState.haptics_enabled = not SaveState.haptics_enabled
@@ -1494,7 +1443,7 @@ func _build_main_menu() -> void:
 	_btn_reduce_motion.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_reduce_motion.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style_button(_btn_reduce_motion, false, _get_reduce_motion())
-	_btn_reduce_motion.add_theme_font_size_override("font_size", 15)
+	_btn_reduce_motion.add_theme_font_size_override("font_size", 19)
 	_btn_reduce_motion.pressed.connect(func():
 		SynthAudio.play_2d("ui_click", -5.0)
 		_set_reduce_motion(not _get_reduce_motion())
@@ -1507,7 +1456,7 @@ func _build_main_menu() -> void:
 	_btn_lang.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_lang.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style_button(_btn_lang, false, false)
-	_btn_lang.add_theme_font_size_override("font_size", 15)
+	_btn_lang.add_theme_font_size_override("font_size", 19)
 	_btn_lang.pressed.connect(func():
 		SynthAudio.play_2d("ui_click", -5.0)
 		Loc.toggle_language()
@@ -1515,22 +1464,9 @@ func _build_main_menu() -> void:
 	)
 	toggle_grid.add_child(_btn_lang)
 
-	_btn_replay_tutorial = Button.new()
-	_btn_replay_tutorial.custom_minimum_size = Vector2(0, 48)
-	_style_button(_btn_replay_tutorial, false, not SaveState.tutorial_completed)
-	_btn_replay_tutorial.add_theme_font_size_override("font_size", 15)
-	_btn_replay_tutorial.pressed.connect(func():
-		SynthAudio.play_2d("ui_click", -5.0)
-		SaveState.tutorial_completed = false
-		SaveState.double_tap_hints_done = 0
-		SaveState.save_profile()
-		refresh_texts()
-	)
-	stv.add_child(_btn_replay_tutorial)
-
 	# D) STRUCTURED FIELD MANUAL (Mobile Touch + PC/Gamepad Controls + Survival Protocol)
 	_card_how = PanelContainer.new()
-	_anchor_box(_card_how, 0.0, 0.0, 0.0, 0.0, 402.0, 32.0, 944.0, 676.0)
+	_anchor_box(_card_how, 0.0, 0.0, 0.0, 0.0, 402.0, 32.0, 1074.0, 688.0)
 	_card_how.add_theme_stylebox_override("panel", drawer_style)
 	_attach_corner_ticks(_card_how, COL_COLD, 10.0, 1.0)
 	_card_how.visible = false
@@ -1542,33 +1478,44 @@ func _build_main_menu() -> void:
 
 	_how_title_lbl = _make_drawer_header(hv, func(): _switch_menu_card(""))
 
+	_how_sketch = Sketch.new()
+	_how_sketch.custom_minimum_size.y = 154
+	hv.add_child(_how_sketch)
+	_how_body_lbl = Label.new()
+	_how_body_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_how_body_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_how_body_lbl.custom_minimum_size.y = 76
+	_how_body_lbl.add_theme_font_size_override("font_size", 22)
+	_how_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hv.add_child(_how_body_lbl)
+	var pages := HBoxContainer.new()
+	pages.alignment = BoxContainer.ALIGNMENT_CENTER
+	hv.add_child(pages)
+	for direction in [-1, 0, 1]:
+		if direction == 0:
+			_how_index = Label.new()
+			_how_index.custom_minimum_size.x = 140
+			_how_index.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			_how_index.add_theme_font_size_override("font_size", 22)
+			pages.add_child(_how_index)
+			continue
+		var flip := Button.new()
+		_style_button(flip)
+		_page_buttons.append(flip)
+		flip.add_theme_font_size_override("font_size", 24)
+		flip.custom_minimum_size = Vector2(176,56)
+		flip.pressed.connect(_turn_page.bind(direction))
+		pages.add_child(flip)
 	var how_scroll := ScrollContainer.new()
 	how_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	how_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	hv.add_child(how_scroll)
-
-	var how_scroll_vb := VBoxContainer.new()
-	how_scroll_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	how_scroll_vb.add_theme_constant_override("separation", 12)
-	how_scroll.add_child(how_scroll_vb)
-
-	_how_body_lbl = Label.new()
-	_how_body_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_how_body_lbl.add_theme_font_override("font", _font_sans)
-	_how_body_lbl.add_theme_font_size_override("font_size", 15)
-	_how_body_lbl.add_theme_color_override("font_color", COL_PAPER)
-	_how_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	how_scroll_vb.add_child(_how_body_lbl)
-
-	var sep_how := ColorRect.new()
-	sep_how.custom_minimum_size = Vector2(0, 1)
-	sep_how.color = COL_RULE
-	how_scroll_vb.add_child(sep_how)
-
 	_manual_keys_grid = GridContainer.new()
 	_manual_keys_grid.columns = 2
 	_manual_keys_grid.add_theme_constant_override("h_separation", 14)
 	_manual_keys_grid.add_theme_constant_override("v_separation", 7)
-	how_scroll_vb.add_child(_manual_keys_grid)
+	how_scroll.add_child(_manual_keys_grid)
+	_manual_keys_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	var key_specs := [
 		["WASD", "KEY_MOVE"],
@@ -1598,7 +1545,7 @@ func _build_main_menu() -> void:
 		cap_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		cap_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		cap_lbl.add_theme_font_override("font", _font_mono_bold)
-		cap_lbl.add_theme_font_size_override("font_size", 12)
+		cap_lbl.add_theme_font_size_override("font_size", 16)
 		cap_lbl.add_theme_color_override("font_color", COL_SODIUM)
 		cap_panel.add_child(cap_lbl)
 
@@ -1606,11 +1553,101 @@ func _build_main_menu() -> void:
 		desc_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		desc_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		desc_lbl.add_theme_font_override("font", _font_sans)
-		desc_lbl.add_theme_font_size_override("font_size", 14)
+		desc_lbl.add_theme_font_size_override("font_size", 18)
 		desc_lbl.add_theme_color_override("font_color", COL_PAPER_DIM)
 		row.add_child(desc_lbl)
 
 		_manual_key_rows.append({"id": ks[1], "lbl": desc_lbl})
+
+
+	_btn_replay_tutorial = Button.new()
+	_btn_replay_tutorial.custom_minimum_size = Vector2(0, 48)
+	_style_button(_btn_replay_tutorial, false, not SaveState.tutorial_completed)
+	_btn_replay_tutorial.add_theme_font_size_override("font_size", 19)
+	_btn_replay_tutorial.pressed.connect(func():
+		SynthAudio.play_2d("ui_click", -5.0)
+		SaveState.tutorial_completed = false
+		SaveState.double_tap_hints_done = 0
+		SaveState.save_profile()
+		refresh_texts()
+	)
+	hv.add_child(_btn_replay_tutorial)
+
+	if not SaveState.language_confirmed:
+		_build_welcome()
+
+
+func _turn_page(direction: int) -> void:
+	_how_page = wrapi(_how_page + direction, 1, 5)
+	_how_sketch.page = _how_page
+	_how_index.text = "%d / 4" % _how_page
+	_page_buttons[0].text = Loc.t("MENU_BACK")
+	_page_buttons[1].text = Loc.t("TUT_NEXT")
+	_how_sketch.custom_minimum_size.y = 292 if _is_touch_device else 154
+	_how_body_lbl.text = _field_text(_how_page)
+
+
+func _field_text(page: int) -> String:
+	return Loc.t(("TOUCH_FIELD_%d" if _is_touch_device else "FIELD_%d") % page)
+
+
+func _build_welcome() -> void:
+	_welcome = ColorRect.new()
+	_welcome.color = Color("060d0bfd")
+	_welcome.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_menu_root.add_child(_welcome)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_welcome.add_child(center)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 22)
+	center.add_child(column)
+	var headset := Sketch.new()
+	headset.custom_minimum_size.y = 190
+	column.add_child(headset)
+	var title := Label.new()
+	title.text = "LANGUAGE  /  ЯЗЫК  /  DİL  /  IDIOMA"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 28)
+	title.add_theme_font_override("font", _font_sans_bold)
+	column.add_child(title)
+	var languages := HBoxContainer.new()
+	languages.add_theme_constant_override("separation", 10)
+	column.add_child(languages)
+	var tip := Label.new()
+	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tip.add_theme_font_size_override("font_size", 24)
+	tip.add_theme_color_override("font_color", COL_PAPER)
+	column.add_child(tip)
+	var confirm := Button.new()
+	confirm.custom_minimum_size = Vector2(320,64)
+	confirm.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_style_button(confirm,true)
+	column.add_child(confirm)
+	var choose := func(code: String):
+		if Loc.current_lang != code:
+			Loc.set_language(code)
+		tip.text = Loc.t("HEADSET_TIP")
+		confirm.text = Loc.t("ENTER_BUNKER")
+		for b in languages.get_children():
+			_style_button(b, false, b.get_meta("lang") == code)
+			b.add_theme_font_override("font", _font_sans_bold)
+			b.add_theme_font_size_override("font_size", 23)
+	for i in Loc.SUPPORTED_LANGS.size():
+		var lang_btn := Button.new()
+		lang_btn.text = ["English","Русский","Türkçe","Español","Português"][i]
+		lang_btn.set_meta("lang",Loc.SUPPORTED_LANGS[i])
+		lang_btn.custom_minimum_size = Vector2(174,68)
+		lang_btn.pressed.connect(choose.bind(Loc.SUPPORTED_LANGS[i]))
+		languages.add_child(lang_btn)
+	confirm.pressed.connect(func():
+		SaveState.language_confirmed = true
+		SaveState.language_override = Loc.current_lang
+		SaveState.save_profile()
+		_welcome.hide()
+		_welcome.queue_free()
+	)
+	choose.call(Loc.current_lang)
 
 
 func _draw_stick_hex(ctrl: Control, knob: bool) -> void:
@@ -1651,7 +1688,7 @@ func _build_gameplay_hud() -> void:
 
 	_btn_pause = Button.new()
 	_btn_pause.text = ""
-	_btn_pause.custom_minimum_size = Vector2(48, 48)
+	_btn_pause.custom_minimum_size = Vector2(62, 58)
 	_style_button(_btn_pause, false, false)
 	_btn_pause.draw.connect(func():
 		var c := _btn_pause.size * 0.5
@@ -1663,11 +1700,11 @@ func _build_gameplay_hud() -> void:
 	tl_row.add_child(_btn_pause)
 
 	_btn_dossier = Button.new()
-	_btn_dossier.custom_minimum_size = Vector2(164, 48)
+	_btn_dossier.custom_minimum_size = Vector2(196, 58)
 	_btn_dossier.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_button(_btn_dossier, false, false)
 	_btn_dossier.add_theme_font_override("font", _font_mono_bold)
-	_btn_dossier.add_theme_font_size_override("font_size", 15)
+	_btn_dossier.add_theme_font_size_override("font_size", 19)
 	_btn_dossier.pressed.connect(_toggle_dossier_pinned)
 	tl_row.add_child(_btn_dossier)
 
@@ -1687,7 +1724,7 @@ func _build_gameplay_hud() -> void:
 	_obj_header_lbl = Label.new()
 	_obj_header_lbl.uppercase = true
 	_obj_header_lbl.add_theme_font_override("font", _font_display_md)
-	_obj_header_lbl.add_theme_font_size_override("font_size", 17)
+	_obj_header_lbl.add_theme_font_size_override("font_size", 21)
 	_obj_header_lbl.add_theme_color_override("font_color", COL_SODIUM)
 	d_vb.add_child(_obj_header_lbl)
 
@@ -1722,25 +1759,24 @@ func _build_gameplay_hud() -> void:
 		rlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		rlbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		rlbl.add_theme_font_override("font", _font_mono)
-		rlbl.add_theme_font_size_override("font_size", 13)
+		rlbl.add_theme_font_size_override("font_size", 17)
 		rlbl.add_theme_color_override("font_color", COL_PAPER_DIM)
 		row.add_child(rlbl)
 		_obj_rows[key] = rlbl
 
 	_dossier_code_lbl = Label.new()
 	_dossier_code_lbl.add_theme_font_override("font", _font_mono)
-	_dossier_code_lbl.add_theme_font_size_override("font_size", 13)
+	_dossier_code_lbl.add_theme_font_size_override("font_size", 17)
 	_dossier_code_lbl.add_theme_color_override("font_color", COL_PAPER_DIM)
 	d_vb.add_child(_dossier_code_lbl)
 
-	# 1B. MID-LEFT: Compact НИИ-07 Field Orientation Card (exact same width as Dossier, stacked cleanly in tl_col)
 	_tut_card = PanelContainer.new()
-	_tut_card.custom_minimum_size = Vector2(368, 0)
-	_tut_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_anchor_box(_tut_card, .5, .5, .5, .5, -258, -174, 258, 174)
+	_tut_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tut_card.add_theme_stylebox_override("panel", _make_box(COL_PANEL, COL_RULE_STRONG, 2, 16, 12, 1))
 	_attach_corner_ticks(_tut_card, COL_SODIUM, 8.0, 1.0)
 	_tut_card.visible = false
-	tl_col.add_child(_tut_card)
+	_hud_root.add_child(_tut_card)
 
 	var tut_vb := VBoxContainer.new()
 	tut_vb.add_theme_constant_override("separation", 8)
@@ -1754,7 +1790,7 @@ func _build_gameplay_hud() -> void:
 	_tut_header_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tut_header_lbl.uppercase = true
 	_tut_header_lbl.add_theme_font_override("font", _font_display_md)
-	_tut_header_lbl.add_theme_font_size_override("font_size", 17)
+	_tut_header_lbl.add_theme_font_size_override("font_size", 21)
 	_tut_header_lbl.add_theme_color_override("font_color", COL_SODIUM)
 	tut_hdr.add_child(_tut_header_lbl)
 
@@ -1763,7 +1799,7 @@ func _build_gameplay_hud() -> void:
 	_tut_step_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_tut_step_lbl.text = "1/4"
 	_tut_step_lbl.add_theme_font_override("font", _font_mono_bold)
-	_tut_step_lbl.add_theme_font_size_override("font_size", 13)
+	_tut_step_lbl.add_theme_font_size_override("font_size", 17)
 	_tut_step_lbl.add_theme_color_override("font_color", COL_PAPER_DIM)
 	tut_hdr.add_child(_tut_step_lbl)
 
@@ -1772,10 +1808,13 @@ func _build_gameplay_hud() -> void:
 	tut_rule.color = COL_RULE
 	tut_vb.add_child(tut_rule)
 
+	_tut_sketch = Sketch.new()
+	tut_vb.add_child(_tut_sketch)
 	_tut_body_lbl = Label.new()
+	_tut_body_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_tut_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tut_body_lbl.add_theme_font_override("font", _font_sans)
-	_tut_body_lbl.add_theme_font_size_override("font_size", 15)
+	_tut_body_lbl.add_theme_font_size_override("font_size", 21)
 	_tut_body_lbl.add_theme_color_override("font_color", COL_PAPER)
 	tut_vb.add_child(_tut_body_lbl)
 
@@ -1784,10 +1823,10 @@ func _build_gameplay_hud() -> void:
 	tut_vb.add_child(tut_btns)
 
 	_tut_skip_btn = Button.new()
-	_tut_skip_btn.custom_minimum_size = Vector2(0, 38)
+	_tut_skip_btn.custom_minimum_size = Vector2(0, 52)
 	_style_button(_tut_skip_btn, false, false)
 	_tut_skip_btn.add_theme_font_override("font", _font_mono)
-	_tut_skip_btn.add_theme_font_size_override("font_size", 13)
+	_tut_skip_btn.add_theme_font_size_override("font_size", 17)
 	_tut_skip_btn.pressed.connect(func():
 		SynthAudio.play_2d("ui_click", -6.0)
 		dismiss_tutorial()
@@ -1799,10 +1838,10 @@ func _build_gameplay_hud() -> void:
 	tut_btns.add_child(tut_sp)
 
 	_tut_next_btn = Button.new()
-	_tut_next_btn.custom_minimum_size = Vector2(104, 38)
+	_tut_next_btn.custom_minimum_size = Vector2(140, 52)
 	_style_button(_tut_next_btn, true, false)
 	_tut_next_btn.add_theme_font_override("font", _font_mono_bold)
-	_tut_next_btn.add_theme_font_size_override("font_size", 13)
+	_tut_next_btn.add_theme_font_size_override("font_size", 17)
 	_tut_next_btn.pressed.connect(func():
 		SynthAudio.play_2d("ui_click", -6.0)
 		advance_tutorial_if_step(_tut_step)
@@ -1829,7 +1868,7 @@ func _build_gameplay_hud() -> void:
 	_top_status_bar.add_child(top_vb)
 
 	_acoustic_scope = AcousticScopeControl.new()
-	_acoustic_scope.custom_minimum_size = Vector2(332, 28)
+	_acoustic_scope.custom_minimum_size = Vector2(332, 36)
 	_acoustic_scope.mono_font = _font_mono
 	_acoustic_scope.mono_bold = _font_mono_bold
 	top_vb.add_child(_acoustic_scope)
@@ -1863,7 +1902,7 @@ func _build_gameplay_hud() -> void:
 	_stalker_alert_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_stalker_alert_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_stalker_alert_lbl.add_theme_font_override("font", _font_mono_bold)
-	_stalker_alert_lbl.add_theme_font_size_override("font_size", 14)
+	_stalker_alert_lbl.add_theme_font_size_override("font_size", 18)
 	_stalker_alert_lbl.add_theme_color_override("font_color", COL_PAPER)
 	_status_pill.add_child(_stalker_alert_lbl)
 
@@ -1878,7 +1917,7 @@ func _build_gameplay_hud() -> void:
 	_sector_lbl.uppercase = true
 	_sector_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_sector_lbl.add_theme_font_override("font", _font_mono_bold)
-	_sector_lbl.add_theme_font_size_override("font_size", 13)
+	_sector_lbl.add_theme_font_size_override("font_size", 17)
 	_sector_lbl.add_theme_color_override("font_color", COL_SODIUM)
 	_hud_root.add_child(_sector_lbl)
 
@@ -1946,7 +1985,7 @@ func _build_gameplay_hud() -> void:
 
 	_prompt_lbl = Label.new()
 	_prompt_lbl.add_theme_font_override("font", _font_mono_bold)
-	_prompt_lbl.add_theme_font_size_override("font_size", 14)
+	_prompt_lbl.add_theme_font_size_override("font_size", 18)
 	_prompt_lbl.add_theme_color_override("font_color", COL_PAPER)
 	_prompt_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	phb.add_child(_prompt_lbl)
@@ -1954,7 +1993,7 @@ func _build_gameplay_hud() -> void:
 	_prompt_dt_hint_lbl = Label.new()
 	_prompt_dt_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_prompt_dt_hint_lbl.add_theme_font_override("font", _font_mono)
-	_prompt_dt_hint_lbl.add_theme_font_size_override("font_size", 11)
+	_prompt_dt_hint_lbl.add_theme_font_size_override("font_size", 15)
 	_prompt_dt_hint_lbl.add_theme_color_override("font_color", COL_SODIUM)
 	_prompt_dt_hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_prompt_dt_hint_lbl.visible = false
@@ -1962,30 +2001,31 @@ func _build_gameplay_hud() -> void:
 
 	# 5. BOTTOM-CENTER: Toast + Equipped Readout + 5x 68px Tactical ASCII Inventory Slots (NO PC Hint Strip)
 	var inv_anchor := VBoxContainer.new()
-	_anchor_box(inv_anchor, 0.5, 1.0, 0.5, 1.0, -360.0, -156.0, 360.0, -14.0)
+	_anchor_box(inv_anchor, 0.5, 1.0, 0.5, 1.0, -304.0, -186.0, 304.0, -14.0)
 	inv_anchor.alignment = BoxContainer.ALIGNMENT_END
 	inv_anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inv_anchor.add_theme_constant_override("separation", 6)
 	_hud_root.add_child(inv_anchor)
 
 	_toast_plate = PanelContainer.new()
-	_toast_plate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_toast_plate.size_flags_horizontal = Control.SIZE_FILL
 	_toast_plate.add_theme_stylebox_override("panel", _make_box(COL_INK, Color(COL_SODIUM, 0.65), 0, 14, 5, 1))
 	_toast_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast_plate.visible = false
 	inv_anchor.add_child(_toast_plate)
 
 	_toast_lbl = Label.new()
+	_toast_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast_lbl.add_theme_font_override("font", _font_mono_bold)
-	_toast_lbl.add_theme_font_size_override("font_size", 13)
+	_toast_lbl.add_theme_font_size_override("font_size", 17)
 	_toast_lbl.add_theme_color_override("font_color", COL_SODIUM)
 	_toast_plate.add_child(_toast_lbl)
 
 	_held_item_lbl = Label.new()
 	_held_item_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_held_item_lbl.add_theme_font_override("font", _font_mono_bold)
-	_held_item_lbl.add_theme_font_size_override("font_size", 14)
+	_held_item_lbl.add_theme_font_size_override("font_size", 18)
 	_held_item_lbl.add_theme_color_override("font_color", COL_PAPER)
 	inv_anchor.add_child(_held_item_lbl)
 
@@ -1996,7 +2036,7 @@ func _build_gameplay_hud() -> void:
 
 	for s_idx in range(ListenerPlayer.MAX_SLOTS):
 		var sb := Button.new()
-		sb.custom_minimum_size = Vector2(68, 68)
+		sb.custom_minimum_size = Vector2(80, 80)
 		sb.add_theme_stylebox_override("focus", _make_box(Color.TRANSPARENT, COL_SODIUM, 2, 4, 4, 1))
 		var captured := s_idx
 		sb.pressed.connect(func():
@@ -2023,7 +2063,7 @@ func _build_gameplay_hud() -> void:
 		num.text = "0" + str(s_idx + 1)
 		num.position = Vector2(5, 3)
 		num.add_theme_font_override("font", _font_mono_bold)
-		num.add_theme_font_size_override("font_size", 11)
+		num.add_theme_font_size_override("font_size", 15)
 		num.add_theme_color_override("font_color", COL_PAPER_DIM)
 		sb.add_child(num)
 		_slot_nums.append(num)
@@ -2140,7 +2180,7 @@ func _build_gameplay_hud() -> void:
 	_btn_spectate_next.custom_minimum_size = Vector2(210, 42)
 	_style_button(_btn_spectate_next, false, false)
 	_btn_spectate_next.add_theme_font_override("font", _font_mono_bold)
-	_btn_spectate_next.add_theme_font_size_override("font_size", 14)
+	_btn_spectate_next.add_theme_font_size_override("font_size", 18)
 	_btn_spectate_next.pressed.connect(func():
 		SynthAudio.play_2d("ui_click", -6.0)
 		spectate_next_requested.emit()
@@ -2173,15 +2213,17 @@ func _toggle_dossier_pinned() -> void:
 	SynthAudio.play_2d("ui_click", -7.0)
 	_dossier_card.visible = _dossier_pinned or (_dossier_peek_timer > 0.0)
 	if _dossier_card.visible:
+		if _tut_active and _tut_step == 4:
+			dismiss_tutorial()
 		_tween_pop_in(_dossier_card, 0.98, 0.90, 0.16)
 	_style_button(_btn_dossier, false, _dossier_pinned)
-	_btn_dossier.add_theme_font_size_override("font_size", 15)
+	_btn_dossier.add_theme_font_size_override("font_size", 19)
 	advance_tutorial_if_step(4)
 
 
 func _set_touch_controls_visible(vis: bool) -> void:
 	_touch_controls_visible = vis
-	var is_spec := (player != null and player.is_dead)
+	var is_spec := not _spectate_target_name.is_empty() or (player != null and player.is_dead)
 	var eff := vis and not is_spec
 	for w in [_joy_base, _btn_sprint, _btn_fan, _btn_flashlight, _btn_crouch]:
 		if w != null:
@@ -2191,7 +2233,7 @@ func _set_touch_controls_visible(vis: bool) -> void:
 		if eff:
 			_position_action(_btn_mic_hud, 1, -1)
 		else:
-			_anchor_box(_btn_mic_hud, 1, 0, 1, 0, -112, 58, -28, 142)
+			_anchor_box(_btn_mic_hud, 1, 0, 1, 0, -124, 62, -28, 158)
 	_sync_drop_button()
 	if _btn_ptt != null:
 		_btn_ptt.visible = false
@@ -2210,7 +2252,7 @@ func _position_action(b: Button, column: int, row: int) -> void:
 	var anchor_y := 0.0 if row < 0 else 1.0
 	var pos := THUMB_ORIGIN + Vector2(column, row) * ACTION_PITCH
 	if row < 0:
-		pos = Vector2(-212 + column * ACTION_PITCH, 62)
+		pos = Vector2(-236 + column * ACTION_PITCH, 62)
 	_anchor_box(b, 1, anchor_y, 1, anchor_y, pos.x, pos.y, pos.x + ACTION_SIZE.x, pos.y + ACTION_SIZE.y)
 	b.custom_minimum_size = ACTION_SIZE
 
@@ -2261,7 +2303,7 @@ func _apply_touch_btn_highlight(b: Button, active: bool, active_col: Color, idle
 func _build_safe_keypad_modal() -> void:
 	_safe_modal = PanelContainer.new()
 	_safe_modal.theme = _theme
-	_anchor_box(_safe_modal, 0.5, 0.5, 0.5, 0.5, -188.0, -236.0, 188.0, 236.0)
+	_anchor_box(_safe_modal, 0.5, 0.5, 0.5, 0.5, -238.0, -256.0, 238.0, 256.0)
 	_safe_modal.custom_minimum_size = Vector2(376, 472)
 	_safe_modal.add_theme_stylebox_override("panel", _make_box(COL_PANEL, COL_RULE_STRONG, 3, 22, 20, 1))
 	_attach_corner_ticks(_safe_modal, COL_SODIUM, 11.0, 1.0)
@@ -2295,7 +2337,7 @@ func _build_safe_keypad_modal() -> void:
 	_safe_hint_lbl = Label.new()
 	_safe_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_safe_hint_lbl.add_theme_font_override("font", _font_mono)
-	_safe_hint_lbl.add_theme_font_size_override("font_size", 14)
+	_safe_hint_lbl.add_theme_font_size_override("font_size", 18)
 	_safe_hint_lbl.add_theme_color_override("font_color", COL_PAPER_DIM)
 	_safe_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(_safe_hint_lbl)
@@ -2310,7 +2352,8 @@ func _build_safe_keypad_modal() -> void:
 	for k in keys:
 		var kb := Button.new()
 		kb.text = k
-		kb.custom_minimum_size = Vector2(104, 56)
+		kb.custom_minimum_size = Vector2(104, 62)
+		kb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if k == "X":
 			kb.add_theme_stylebox_override("normal", _make_box(Color(0.16, 0.07, 0.06, 0.94), Color(COL_SIGNAL, 0.7), 2, 0, 0, 1))
 			kb.add_theme_stylebox_override("hover", _make_box(Color(0.24, 0.09, 0.08, 0.98), COL_SIGNAL, 2, 0, 0, 1))
@@ -2321,7 +2364,7 @@ func _build_safe_keypad_modal() -> void:
 		else:
 			_style_button(kb, false, false)
 		kb.add_theme_font_override("font", _font_mono_bold)
-		kb.add_theme_font_size_override("font_size", 20)
+		kb.add_theme_font_size_override("font_size", 24)
 		var cap_k: String = k
 		kb.pressed.connect(func(): _on_safe_key_pressed(cap_k))
 		grid.add_child(kb)
@@ -2353,13 +2396,16 @@ func _update_safe_display() -> void:
 	_safe_display_lbl.text = " ".join(parts)
 
 
-func open_safe_modal(known_code: String) -> void:
+func open_safe_modal(known_code: String, circuit: String = "") -> void:
 	_safe_entered = ""
 	_update_safe_display()
-	if known_code.is_empty():
+	_safe_title_lbl.text = Loc.t("CIRCUIT" if not circuit.is_empty() else "SAFE_MODAL_TITLE")
+	if not circuit.is_empty():
+		_safe_hint_lbl.text = circuit
+	elif known_code.is_empty():
 		_safe_hint_lbl.text = Loc.t("SAFE_NO_NOTE")
 	else:
-		_safe_hint_lbl.text = Loc.t("SAFE_KNOWN_CODE") % known_code
+		_safe_hint_lbl.text = Loc.t("STRIP") % known_code + "\n" + Loc.t("CONTACTS")
 	_modal_scrim.visible = true
 	_safe_modal.visible = true
 	_tween_pop_in(_safe_modal, 0.96, 0.88, 0.18)
@@ -2382,7 +2428,7 @@ func _make_mic_button() -> Button:
 	button.custom_minimum_size = Vector2(0, 48)
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_style_button(button, false, false)
-	button.add_theme_font_size_override("font_size", 16)
+	button.add_theme_font_size_override("font_size", 20)
 	button.draw.connect(func():
 		if SaveState.mic_mode != SaveState.MIC_OFF and AcousticBus != null and AcousticBus.mic_available:
 			var lvl := clampf(AcousticBus.mic_level, 0.0, 1.0)
@@ -2527,7 +2573,7 @@ func _build_pause_and_end_modals() -> void:
 	_end_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_end_sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_end_sub_lbl.add_theme_font_override("font", _font_sans)
-	_end_sub_lbl.add_theme_font_size_override("font_size", 16)
+	_end_sub_lbl.add_theme_font_size_override("font_size", 20)
 	_end_sub_lbl.add_theme_color_override("font_color", COL_PAPER_DIM)
 	ev.add_child(_end_sub_lbl)
 
@@ -2580,10 +2626,12 @@ func _reset_chase_panic_fx() -> void:
 
 
 func show_main_menu() -> void:
+	show()
+	if not _active_menu_tab.is_empty() and NetRelay.room_code.is_empty():
+		_switch_menu_card("")
 	_menu_root.visible = true
 	_transmission = 0
 	_radio_wait = 0.0
-	_radio_text()
 	_hud_root.visible = false
 	_safe_modal.visible = false
 	_pause_modal.visible = false
@@ -2605,6 +2653,9 @@ func show_main_menu() -> void:
 
 
 func _sync_menu_mic() -> void:
+	var briefing := _card_coop.visible and not NetRelay.room_code.is_empty()
+	_menu_nav.visible = not briefing
+	_monster_window.visible = not briefing
 	if not _menu_root.visible:
 		return
 	if _card_settings.visible:
@@ -2616,10 +2667,12 @@ func _sync_menu_mic() -> void:
 
 
 func show_gameplay_hud() -> void:
+	show()
 	_black_curtain.visible = false
 	_menu_root.visible = false
 	_hud_root.visible = true
-	_btn_mic_hud.visible = true
+	set_aim_prompt("")
+	_restore_touch()
 	AcousticBus.set_context(AcousticBus.Context.MATCH)
 	if _ascii_cctv_stamp != null:
 		_ascii_cctv_stamp.match_sec = 0.0
@@ -2636,7 +2689,7 @@ func show_gameplay_hud() -> void:
 	_dossier_peek_timer = 4.0
 	_dossier_card.visible = true
 	_style_button(_btn_dossier, false, false)
-	_btn_dossier.add_theme_font_size_override("font_size", 15)
+	_btn_dossier.add_theme_font_size_override("font_size", 19)
 	_update_sector_label()
 	if DisplayServer.get_name() != "headless" and not _is_touch_device:
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
@@ -2724,11 +2777,6 @@ func _process(delta: float) -> void:
 		_ascii_cctv_stamp.tick(delta, glitch_drive, rm)
 	if _menu_root.visible:
 		_radio_wait = maxf(0.0, _radio_wait - delta)
-		_signal_time += delta
-		_signal_accum += delta
-		if not rm and _signal_accum >= 0.05:
-			_signal_accum = 0.0
-			_radio.queue_redraw()
 		if _card_settings != null and _card_settings.visible and _btn_mic_mode != null and SaveState.mic_mode != SaveState.MIC_OFF:
 			_btn_mic_mode.queue_redraw()
 	elif _pause_modal.visible and SaveState.mic_mode != SaveState.MIC_OFF:
@@ -2819,7 +2867,11 @@ func start_tutorial_if_needed(force: bool = false) -> void:
 		_tut_card.visible = false
 		return
 	_tut_active = true
+	_dossier_peek_timer = 0.0
+	_dossier_card.hide()
 	_tut_step = 1
+	_toast_plate.hide()
+	_page_time = 6.5
 	_refresh_tutorial_card()
 	_tut_card.visible = true
 	_tween_pop_in(_tut_card, 0.98, 0.90, 0.18)
@@ -2832,6 +2884,8 @@ func advance_tutorial_if_step(step_idx: int) -> void:
 		dismiss_tutorial()
 		return
 	_tut_step += 1
+	_page_time = 6.5
+	_tut_card.show()
 	_refresh_tutorial_card()
 	_tween_pop_in(_tut_card, 0.985, 0.92, 0.14)
 
@@ -2853,14 +2907,12 @@ func _refresh_tutorial_card() -> void:
 	_tut_skip_btn.text = Loc.t("TUT_SKIP")
 	var clamped_step := clampi(_tut_step, 1, 4)
 	_tut_step_lbl.text = "%d/4" % clamped_step
-	var step_key := "TUT_STEP_%d" % clamped_step
-	if _is_touch_device:
-		var touch_key := step_key + "_TOUCH"
-		var touch_txt := Loc.t(touch_key)
-		_tut_body_lbl.text = touch_txt if touch_txt != touch_key else Loc.t(step_key)
-	else:
-		_tut_body_lbl.text = Loc.t(step_key)
+	_tut_sketch.page = clamped_step
+	_tut_body_lbl.text = _field_text(clamped_step)
 	_tut_next_btn.text = Loc.t("TUT_DONE" if clamped_step >= 4 else "TUT_NEXT")
+	if not _is_touch_device:
+		_tut_next_btn.text += " [Enter]"
+		_tut_skip_btn.text += " [K]"
 
 
 func set_spectator_target(ally_name: String) -> void:
@@ -2893,6 +2945,7 @@ func show_end_screen(victory: bool, elapsed_sec: float, squad_wiped: bool = fals
 	AcousticBus.set_context(AcousticBus.Context.IDLE)
 	if YandexSDK != null:
 		YandexSDK.gameplay_stop()
+	_hud_root.hide()
 	_end_modal.visible = true
 	_modal_scrim.visible = true
 	if _tut_card != null:
@@ -2938,11 +2991,11 @@ func update_objectives(planks_done: bool, cable_done: bool, power_done: bool, pa
 
 	_set_obj_row("planks", Loc.t("OBJ_PLANKS"), planks_done)
 	_set_obj_row("cable", Loc.t("OBJ_CABLE"), cable_done)
-	_set_obj_row("power", Loc.t("OBJ_POWER"), power_done)
+	_set_obj_row("power", Loc.t("CLOSE_RELAY" if relay_pending else "OBJ_POWER"), power_done)
 	_set_obj_row("padlock", Loc.t("OBJ_PADLOCK"), padlock_done)
 
 	if player != null and not player.known_safe_code.is_empty():
-		_dossier_code_lbl.text = Loc.t("SAFE_KNOWN_CODE") % player.known_safe_code
+		_dossier_code_lbl.text = Loc.t("STRIP") % player.known_safe_code
 		_dossier_code_lbl.add_theme_color_override("font_color", COL_SODIUM)
 	else:
 		_dossier_code_lbl.text = Loc.t("DOSSIER_HINT_KEY")
@@ -3020,7 +3073,7 @@ func refresh_inventory_bar() -> void:
 	_sync_drop_button()
 
 	if _dossier_code_lbl != null and not player.known_safe_code.is_empty():
-		_dossier_code_lbl.text = Loc.t("SAFE_KNOWN_CODE") % player.known_safe_code
+		_dossier_code_lbl.text = Loc.t("STRIP") % player.known_safe_code
 		_dossier_code_lbl.add_theme_color_override("font_color", COL_SODIUM)
 
 
@@ -3067,7 +3120,7 @@ func _refresh_diff_buttons() -> void:
 			var sb := btn.get_theme_stylebox(st_name)
 			if sb is StyleBoxFlat:
 				(sb as StyleBoxFlat).content_margin_left = 36
-		btn.add_theme_font_size_override("font_size", 15)
+		btn.add_theme_font_size_override("font_size", 19)
 		btn.queue_redraw()
 
 
@@ -3096,12 +3149,12 @@ func _on_quit_pressed() -> void:
 	_release_mic()
 	NetRelay.start_solo_mode()
 	SaveState.save_profile()
+	SynthAudio.stop_loops()
 	get_tree().quit()
 
 
 func refresh_texts() -> void:
 	var title_txt := Loc.t("GAME_TITLE")
-	_radio_text()
 	_menu_title_lbl.text = title_txt.replace(" ", "\n")
 	var title_fs := 82
 	for word in title_txt.to_upper().split(" "):
@@ -3139,32 +3192,33 @@ func refresh_texts() -> void:
 	var gyro_on := SaveState.gyro_enabled
 	_btn_gyro.text = "%s: %s" % [Loc.t("SET_GYRO"), Loc.t("ON" if gyro_on else "OFF")]
 	_style_button(_btn_gyro, false, gyro_on)
-	_btn_gyro.add_theme_font_size_override("font_size", 15)
+	_btn_gyro.add_theme_font_size_override("font_size", 19)
 
 	var hap_on := SaveState.haptics_enabled
 	_btn_haptics.text = "%s: %s" % [_tr_or("SET_HAPTICS", "Вибрация", "Haptics"), Loc.t("ON" if hap_on else "OFF")]
 	_style_button(_btn_haptics, false, hap_on)
-	_btn_haptics.add_theme_font_size_override("font_size", 15)
+	_btn_haptics.add_theme_font_size_override("font_size", 19)
 
 	var rm_on := _get_reduce_motion()
 	_btn_reduce_motion.text = "%s: %s" % [_tr_or("SET_REDUCE_MOTION", "Меньше движения", "Reduce motion"), Loc.t("ON" if rm_on else "OFF")]
 	_style_button(_btn_reduce_motion, false, rm_on)
-	_btn_reduce_motion.add_theme_font_size_override("font_size", 15)
+	_btn_reduce_motion.add_theme_font_size_override("font_size", 19)
 
 	_btn_lang.text = Loc.t("SET_LANG")
-	_btn_lang.add_theme_font_size_override("font_size", 15)
+	_btn_lang.add_theme_font_size_override("font_size", 19)
 
 	if _btn_replay_tutorial != null:
 		var tut_armed := not SaveState.tutorial_completed
 		var tut_lbl := Loc.t("SET_REPLAY_TUTORIAL")
 		_btn_replay_tutorial.text = ("%s: %s" % [tut_lbl, Loc.t("ON")]) if tut_armed else tut_lbl
 		_style_button(_btn_replay_tutorial, false, tut_armed)
-		_btn_replay_tutorial.add_theme_font_size_override("font_size", 15)
+		_btn_replay_tutorial.add_theme_font_size_override("font_size", 19)
 
 	_refresh_tutorial_card()
 
 	_how_title_lbl.text = Loc.t("HOW_TITLE")
-	_how_body_lbl.text = Loc.t("HOW_BODY")
+	_turn_page(0)
+	_manual_keys_grid.visible = not _is_touch_device
 	var key_copy := {
 		"KEY_MOVE": _tr_or("KEY_MOVE", "Движение", "Move"),
 		"KEY_SPRINT": _tr_or("KEY_SPRINT", "Бег", "Sprint"),
@@ -3207,6 +3261,14 @@ func update_runtime_hud(
 		return
 
 	var reduce_motion := _get_reduce_motion()
+	if _tut_active and not _pause_modal.visible and not _safe_modal.visible:
+		_page_time -= delta
+		if _page_time <= .0 or stalker_state == MonsterDirector.STATE_CHASE:
+			_tut_card.hide()
+			if _tut_step == 4:
+				dismiss_tutorial()
+	if _tut_active and _tut_card.visible and _tut_step in [2,3] and not _prompt_lbl.text.is_empty() and _prompt_box.visible:
+		_tut_card.hide()
 	var live_noise := maxf(AcousticBus.current_noise_level, AcousticBus.mic_level)
 	var live_db := clampi(int(round(18.0 + live_noise * 80.0)), 18, 98)
 	if live_db > _match_peak_db:
@@ -3365,6 +3427,10 @@ func update_runtime_hud(
 			status_txt = Loc.t("STATUS_ALERT")
 			status_col = COL_SODIUM
 			border_col = COL_SODIUM
+		elif player.wounds > 0 and not player.is_dead:
+			status_txt = Loc.t("VISOR_LEAK")
+			status_col = COL_SODIUM
+			border_col = COL_SODIUM
 
 		var pill_vis := not status_txt.is_empty()
 		if _status_pill.visible != pill_vis:
@@ -3457,7 +3523,7 @@ func _refresh_mic_settings() -> void:
 	for button in [_btn_mic_mode, _pause_mic_mode]:
 		button.text = "%s: %s" % [Loc.t("SET_MIC"), mic_status_text()]
 		_style_button(button, false, AcousticBus.mic_available)
-		button.add_theme_font_size_override("font_size", 16)
+		button.add_theme_font_size_override("font_size", 20)
 
 
 func _draw_mic_meter() -> void:
@@ -3495,9 +3561,30 @@ func _refresh_mic_hud_visual() -> void:
 		_btn_mic_hud.queue_redraw()
 
 
+func _restore_touch() -> void:
+	if not is_node_ready() or not _hud_root.visible:
+		return
+	_is_touch_device = _is_touch_device or OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()
+	_set_touch_controls_visible(_is_touch_device)
+	if player != null and not player.is_dead and _spectate_target_name.is_empty():
+		for slot in _slot_btns:
+			slot.show()
+		_held_item_lbl.show()
+
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		_mic_touch_idx = -1
+		_release_mic()
+		_joy_touch_idx = -1
+		_look_touch_idx = -1
+		_joy_sprinting = false
+		if player != null:
+			player.touch_move_vec = Vector2.ZERO
+			player.touch_sprinting = false
+		if _joy_knob != null:
+			_joy_knob.position = JOY_REST_POS
+	elif what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_restore_touch.call_deferred()
 
 
 func _release_mic() -> void:
@@ -3507,7 +3594,7 @@ func _release_mic() -> void:
 
 func _is_point_in_hud_buttons(pt: Vector2) -> bool:
 	for b in [_btn_pause, _btn_dossier, _tut_skip_btn, _tut_next_btn, _btn_sprint, _btn_fan, _btn_flashlight, _btn_crouch, _btn_drop, _btn_mic_hud, _btn_spectate_next]:
-		if b != null and b.visible and b.get_global_rect().has_point(pt):
+		if b != null and b.is_visible_in_tree() and b.get_global_rect().has_point(pt):
 			return true
 	for sb in _slot_btns:
 		if sb != null and sb.visible and sb.get_global_rect().has_point(pt):
@@ -3568,10 +3655,18 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo and k.keycode == KEY_ESCAPE:
-			if _safe_modal.visible:
+			if _menu_root.visible and _card_coop.visible:
+				_card_coop.close_browser()
+			elif _menu_root.visible and not _active_menu_tab.is_empty():
+				_switch_menu_card("")
+			elif _safe_modal.visible:
 				close_safe_modal()
 			elif _hud_root.visible and not _end_modal.visible:
 				toggle_pause_modal(not _pause_modal.visible)
+		elif k.pressed and not k.echo and k.keycode == KEY_ENTER and _tut_active and not _pause_modal.visible and not _end_modal.visible:
+			advance_tutorial_if_step(_tut_step)
+			get_viewport().set_input_as_handled()
+			return
 		elif k.pressed and not k.echo and k.keycode == KEY_K:
 			if _hud_root.visible and _tut_active and not _safe_modal.visible and not _pause_modal.visible and not _end_modal.visible:
 				SynthAudio.play_2d("ui_click", -6.0)
@@ -3589,6 +3684,11 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
 		if st.pressed:
+			if not _touch_controls_visible:
+				_is_touch_device = true
+				_restore_touch()
+			if _tut_card.is_visible_in_tree() and _tut_card.get_global_rect().has_point(st.position):
+				return
 			if _btn_mic_hud.is_visible_in_tree() and _btn_mic_hud.get_global_rect().has_point(st.position):
 				if _mic_touch_idx == -1:
 					_mic_touch_idx = st.index
