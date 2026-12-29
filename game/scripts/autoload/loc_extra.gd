@@ -169,7 +169,9 @@ const TRANSLATIONS: Dictionary = {
 		"END_SHARE_BTN": "Sonucu paylas",
 		"END_PEAK_NOISE": "En yuksek ses: %d dB",
 		"TOAST_RESULT_SHARED": "Sonuc paylasima hazir",
-		"TOAST_RESULT_COPIED": "Sonuc panoya kopyalandi"
+		"TOAST_RESULT_COPIED": "Sonuc panoya kopyalandi",
+		"RATE_GAME_BTN": "Oyunu degerlendir",
+		"TOAST_RATE_OPENED": "Tesekkurler! Google Play aciliyor"
 	},
 	"es": {
 		"GAME_TITLE": "DEAD DECIBEL",
@@ -337,7 +339,9 @@ const TRANSLATIONS: Dictionary = {
 		"END_SHARE_BTN": "Compartir resultado",
 		"END_PEAK_NOISE": "Ruido maximo: %d dB",
 		"TOAST_RESULT_SHARED": "Resultado listo para compartir",
-		"TOAST_RESULT_COPIED": "Resultado copiado al portapapeles"
+		"TOAST_RESULT_COPIED": "Resultado copiado al portapapeles",
+		"RATE_GAME_BTN": "Calificar juego",
+		"TOAST_RATE_OPENED": "Gracias! Abriendo Google Play"
 	},
 	"pt": {
 		"GAME_TITLE": "DEAD DECIBEL",
@@ -505,7 +509,9 @@ const TRANSLATIONS: Dictionary = {
 		"END_SHARE_BTN": "Compartilhar resultado",
 		"END_PEAK_NOISE": "Pico de ruido: %d dB",
 		"TOAST_RESULT_SHARED": "Resultado pronto para compartilhar",
-		"TOAST_RESULT_COPIED": "Resultado copiado"
+		"TOAST_RESULT_COPIED": "Resultado copiado",
+		"RATE_GAME_BTN": "Avaliar jogo",
+		"TOAST_RATE_OPENED": "Obrigado! Abrindo a Google Play"
 	},
 	"ar": {
 		"ROOM_CODE": "رمز الغرفة",
@@ -705,6 +711,8 @@ const TRANSLATIONS: Dictionary = {
 		"END_PEAK_NOISE": "أعلى ضجيج %d ديسيبل",
 		"TOAST_RESULT_SHARED": "النتيجة جاهزة للمشاركة",
 		"TOAST_RESULT_COPIED": "تم نسخ النتيجة",
+		"RATE_GAME_BTN": "قيّم اللعبة",
+		"TOAST_RATE_OPENED": "شكراً لك! جارٍ فتح Google Play",
 	},
 	"id": {
 		"ROOM_CODE": "Kode lobi",
@@ -904,5 +912,7 @@ const TRANSLATIONS: Dictionary = {
 		"END_PEAK_NOISE": "Puncak suara %d dB",
 		"TOAST_RESULT_SHARED": "Hasil siap dibagikan",
 		"TOAST_RESULT_COPIED": "Hasil disalin",
+		"RATE_GAME_BTN": "Beri nilai game",
+		"TOAST_RATE_OPENED": "Terima kasih! Membuka Google Play",
 	}
 }

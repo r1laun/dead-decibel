@@ -208,6 +208,8 @@ func enter_main_menu() -> void:
 	SynthAudio.update_chase_music(1.0, false, 999.0)
 	player.set_chase_tension(false, 999.0)
 	hud.show_main_menu()
+	if SaveState.consume_menu_review_prompt():
+		AndroidDevice.request_in_app_review()
 
 
 func _menu_signal(stage: int) -> void:

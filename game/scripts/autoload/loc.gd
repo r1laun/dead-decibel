@@ -790,6 +790,14 @@ const STRINGS: Dictionary = {
 	"TOAST_RESULT_COPIED": {
 		"ru": "Результат скопирован в буфер",
 		"en": "Result copied to clipboard"
+	},
+	"RATE_GAME_BTN": {
+		"ru": "Оценить игру",
+		"en": "Rate the game"
+	},
+	"TOAST_RATE_OPENED": {
+		"ru": "Спасибо! Открываем Google Play",
+		"en": "Thanks! Opening Google Play"
 	}
 }
 

@@ -54,6 +54,10 @@ var total_escapes: int = 0
 var best_escape_sec: float = 0.0
 var matches_completed: int = 0
 var review_prompted: bool = false
+var review_prompt_count: int = 0
+var review_last_match: int = 0
+var review_opened_manually: bool = false
+var review_pending_menu: bool = false
 
 # Per-instance session overrides (second co-op window on one Mac / tunnel launchers).
 # Never persisted back into the shared profile file.
@@ -213,6 +217,10 @@ func load_profile() -> void:
 	best_escape_sec = maxf(0.0, float(d.get("best_escape_sec", 0.0)))
 	matches_completed = maxi(0, int(d.get("matches_completed", 0)))
 	review_prompted = bool(d.get("review_prompted", false))
+	review_prompt_count = maxi(0, int(d.get("review_prompt_count", 1 if review_prompted else 0)))
+	review_last_match = maxi(0, int(d.get("review_last_match", matches_completed if review_prompted else 0)))
+	review_opened_manually = bool(d.get("review_opened_manually", false))
+	review_pending_menu = false
 
 
 func save_profile() -> void:
@@ -242,6 +250,9 @@ func save_profile() -> void:
 		"best_escape_sec": best_escape_sec,
 		"matches_completed": matches_completed,
 		"review_prompted": review_prompted,
+		"review_prompt_count": review_prompt_count,
+		"review_last_match": review_last_match,
+		"review_opened_manually": review_opened_manually,
 	}
 	var file := FileAccess.open(profile_path, FileAccess.WRITE)
 	if file != null:
@@ -259,10 +270,36 @@ func record_escape(elapsed_sec: float) -> void:
 
 func record_match_finished(victory: bool, elapsed_sec: float) -> bool:
 	matches_completed += 1
-	var should_prompt := false
-	if not review_prompted:
-		if victory or (matches_completed >= 2 and elapsed_sec >= 90.0):
-			review_prompted = true
-			should_prompt = true
+	var should_prompt_now := false
+	if not review_opened_manually:
+		if victory:
+			if review_prompt_count == 0 or (review_prompt_count < 2 and (matches_completed - review_last_match) >= 3):
+				review_prompt_count += 1
+				review_last_match = matches_completed
+				review_prompted = true
+				review_pending_menu = false
+				should_prompt_now = true
+		elif elapsed_sec >= 90.0:
+			if (review_prompt_count == 0 and matches_completed >= 2) or (review_prompt_count == 1 and (matches_completed - review_last_match) >= 4):
+				review_pending_menu = true
 	save_profile()
-	return should_prompt
+	return should_prompt_now
+
+
+func consume_menu_review_prompt() -> bool:
+	if review_pending_menu and not review_opened_manually and review_prompt_count < 2:
+		review_pending_menu = false
+		review_prompt_count += 1
+		review_last_match = matches_completed
+		review_prompted = true
+		save_profile()
+		return true
+	review_pending_menu = false
+	return false
+
+
+func mark_review_opened_manually() -> void:
+	review_opened_manually = true
+	review_prompted = true
+	review_pending_menu = false
+	save_profile()

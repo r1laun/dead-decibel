@@ -112,3 +112,9 @@ static func request_in_app_review() -> bool:
 	if plugin == null:
 		return false
 	return bool(plugin.call("requestInAppReview"))
+
+
+static func open_store_review() -> bool:
+	if OS.has_feature("web") or DisplayServer.get_name() == "headless":
+		return false
+	return OS.shell_open(PLAY_STORE_URL) == OK

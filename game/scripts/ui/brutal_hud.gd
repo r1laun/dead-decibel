@@ -462,6 +462,7 @@ var _btn_gyro: Button
 var _btn_haptics: Button
 var _btn_reduce_motion: Button
 var _btn_lang: Button
+var _btn_rate_game: Button
 var _btn_replay_tutorial: Button
 
 var _card_how: PanelContainer
@@ -592,6 +593,7 @@ var _end_title_lbl: Label
 var _end_sub_lbl: Label
 var _btn_play_again: Button
 var _btn_end_share: Button
+var _btn_end_rate: Button
 var _btn_end_menu: Button
 var _match_peak_db: int = 18
 var _end_last_victory: bool = false
@@ -1335,14 +1337,14 @@ func _build_main_menu() -> void:
 
 	# C) SETTINGS CONSOLE (Language Switch lives ONLY here)
 	_card_settings = PanelContainer.new()
-	_anchor_box(_card_settings, 0.0, 0.0, 0.0, 0.0, 402.0, 32.0, 1050.0, 688.0)
+	_anchor_box(_card_settings, 0.0, 0.0, 0.0, 0.0, 402.0, 22.0, 1050.0, 698.0)
 	_card_settings.add_theme_stylebox_override("panel", drawer_style)
 	_attach_corner_ticks(_card_settings, Color("e06443"), 10.0, 1.0)
 	_card_settings.visible = false
 	_menu_root.add_child(_card_settings)
 
 	var stv := VBoxContainer.new()
-	stv.add_theme_constant_override("separation", 8)
+	stv.add_theme_constant_override("separation", 6)
 	_settings_contents = stv
 	_card_settings.add_child(stv)
 
@@ -1362,7 +1364,7 @@ func _build_main_menu() -> void:
 	sens_row.add_child(_val_sens_lbl)
 
 	_slider_sens = TouchSlider.new()
-	_slider_sens.custom_minimum_size = Vector2(0, 40)
+	_slider_sens.custom_minimum_size = Vector2(0, 34)
 	_slider_sens.min_value = 0.3
 	_slider_sens.max_value = 2.5
 	_slider_sens.step = 0.05
@@ -1388,7 +1390,7 @@ func _build_main_menu() -> void:
 	vol_row.add_child(_val_vol_lbl)
 
 	_slider_vol = TouchSlider.new()
-	_slider_vol.custom_minimum_size = Vector2(0, 40)
+	_slider_vol.custom_minimum_size = Vector2(0, 34)
 	_slider_vol.min_value = 0.05
 	_slider_vol.max_value = 1.2
 	_slider_vol.step = 0.05
@@ -1408,11 +1410,11 @@ func _build_main_menu() -> void:
 	var toggle_grid := GridContainer.new()
 	toggle_grid.columns = 2
 	toggle_grid.add_theme_constant_override("h_separation", 10)
-	toggle_grid.add_theme_constant_override("v_separation", 10)
+	toggle_grid.add_theme_constant_override("v_separation", 8)
 	stv.add_child(toggle_grid)
 
 	_btn_gyro = Button.new()
-	_btn_gyro.custom_minimum_size = Vector2(0, 58)
+	_btn_gyro.custom_minimum_size = Vector2(0, 48)
 	_btn_gyro.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_gyro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style_button(_btn_gyro, false, SaveState.gyro_enabled)
@@ -1426,7 +1428,7 @@ func _build_main_menu() -> void:
 	toggle_grid.add_child(_btn_gyro)
 
 	_btn_haptics = Button.new()
-	_btn_haptics.custom_minimum_size = Vector2(0, 58)
+	_btn_haptics.custom_minimum_size = Vector2(0, 48)
 	_btn_haptics.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_haptics.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style_button(_btn_haptics, false, SaveState.haptics_enabled)
@@ -1440,7 +1442,7 @@ func _build_main_menu() -> void:
 	toggle_grid.add_child(_btn_haptics)
 
 	_btn_reduce_motion = Button.new()
-	_btn_reduce_motion.custom_minimum_size = Vector2(0, 58)
+	_btn_reduce_motion.custom_minimum_size = Vector2(0, 48)
 	_btn_reduce_motion.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_reduce_motion.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style_button(_btn_reduce_motion, false, _get_reduce_motion())
@@ -1453,7 +1455,7 @@ func _build_main_menu() -> void:
 	toggle_grid.add_child(_btn_reduce_motion)
 
 	_btn_lang = Button.new()
-	_btn_lang.custom_minimum_size = Vector2(0, 58)
+	_btn_lang.custom_minimum_size = Vector2(0, 48)
 	_btn_lang.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_lang.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_style_button(_btn_lang, false, false)
@@ -1466,6 +1468,15 @@ func _build_main_menu() -> void:
 		SaveState.save_profile()
 	)
 	toggle_grid.add_child(_btn_lang)
+
+	_btn_rate_game = Button.new()
+	_btn_rate_game.custom_minimum_size = Vector2(0, 46)
+	_style_button(_btn_rate_game, false, false)
+	_btn_rate_game.add_theme_font_size_override("font_size", 19)
+	_btn_rate_game.add_theme_color_override("font_color", COL_SODIUM)
+	_btn_rate_game.visible = not OS.has_feature("web")
+	_btn_rate_game.pressed.connect(_on_rate_game_pressed)
+	stv.add_child(_btn_rate_game)
 
 	# D) STRUCTURED FIELD MANUAL (Mobile Touch + PC/Gamepad Controls + Survival Protocol)
 	_card_how = PanelContainer.new()
@@ -2548,7 +2559,7 @@ func _build_pause_and_end_modals() -> void:
 
 	_end_modal = PanelContainer.new()
 	_end_modal.theme = _theme
-	_anchor_box(_end_modal, 0.5, 0.5, 0.5, 0.5, -260.0, -206.0, 260.0, 206.0)
+	_anchor_box(_end_modal, 0.5, 0.5, 0.5, 0.5, -260.0, -232.0, 260.0, 232.0)
 	_end_modal.custom_minimum_size = Vector2(520, 412)
 	_end_modal.add_theme_stylebox_override("panel", modal_style)
 	_attach_corner_ticks(_end_modal, COL_SODIUM, 12.0, 1.0)
@@ -2602,6 +2613,14 @@ func _build_pause_and_end_modals() -> void:
 		show_toast(Loc.t("TOAST_RESULT_SHARED" if opened else "TOAST_RESULT_COPIED"))
 	)
 	ev.add_child(_btn_end_share)
+
+	_btn_end_rate = Button.new()
+	_btn_end_rate.custom_minimum_size = Vector2(0, 48)
+	_style_button(_btn_end_rate, false, false)
+	_btn_end_rate.add_theme_color_override("font_color", COL_SODIUM)
+	_btn_end_rate.visible = false
+	_btn_end_rate.pressed.connect(_on_rate_game_pressed)
+	ev.add_child(_btn_end_rate)
 
 	_btn_end_menu = Button.new()
 	_btn_end_menu.custom_minimum_size = Vector2(0, 50)
@@ -2961,6 +2980,9 @@ func show_end_screen(victory: bool, elapsed_sec: float, squad_wiped: bool = fals
 	var peak_str := Loc.t("END_PEAK_NOISE") % _match_peak_db
 	if _btn_end_share != null:
 		_btn_end_share.text = Loc.t("END_SHARE_BTN")
+	if _btn_end_rate != null:
+		_btn_end_rate.text = Loc.t("RATE_GAME_BTN")
+		_btn_end_rate.visible = victory and not OS.has_feature("web")
 	if victory:
 		var mins := int(elapsed_sec) / 60
 		var secs := int(elapsed_sec) % 60
@@ -3156,6 +3178,13 @@ func _on_quit_pressed() -> void:
 	get_tree().quit()
 
 
+func _on_rate_game_pressed() -> void:
+	SynthAudio.play_2d("ui_click", -5.0)
+	SaveState.mark_review_opened_manually()
+	if AndroidDevice.open_store_review():
+		show_toast(Loc.t("TOAST_RATE_OPENED"))
+
+
 func refresh_texts() -> void:
 	var direction := Control.LAYOUT_DIRECTION_RTL if Loc.current_lang == "ar" else Control.LAYOUT_DIRECTION_LTR
 	for panel in [_settings_contents, _pause_modal, _end_modal]:
@@ -3212,6 +3241,12 @@ func refresh_texts() -> void:
 
 	_btn_lang.text = Loc.t("SET_LANG")
 	_btn_lang.add_theme_font_size_override("font_size", 19)
+
+	if _btn_rate_game != null:
+		_btn_rate_game.text = Loc.t("RATE_GAME_BTN")
+		_btn_rate_game.visible = not OS.has_feature("web")
+	if _btn_end_rate != null:
+		_btn_end_rate.text = Loc.t("RATE_GAME_BTN")
 
 	if _btn_replay_tutorial != null:
 		var tut_armed := not SaveState.tutorial_completed

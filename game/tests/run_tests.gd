@@ -1758,16 +1758,50 @@ func _run_all_tests() -> void:
 
 	SaveState.matches_completed = 0
 	SaveState.review_prompted = false
+	SaveState.review_prompt_count = 0
+	SaveState.review_last_match = 0
+	SaveState.review_opened_manually = false
+	SaveState.review_pending_menu = false
 	var r1: bool = SaveState.record_match_finished(false, 40.0)
 	var r2: bool = SaveState.record_match_finished(false, 60.0)
 	var r3: bool = SaveState.record_match_finished(false, 120.0)
-	var r4: bool = SaveState.record_match_finished(true, 180.0)
-	_assert((not r1) and (not r2) and r3 and (not r4) and SaveState.review_prompted, "In-App Review triggers once on >=2nd engaged match (>=90s) and never repeats")
+	var m1: bool = SaveState.consume_menu_review_prompt()
+	var m1_repeat: bool = SaveState.consume_menu_review_prompt()
+	var r4_cool: bool = SaveState.record_match_finished(false, 140.0)
+	var m_cool: bool = SaveState.consume_menu_review_prompt()
+	_assert((not r1) and (not r2) and (not r3) and m1 and (not m1_repeat) and (not r4_cool) and (not m_cool) and SaveState.review_prompt_count == 1, "Defeat never pops review on death screen; arms calm menu prompt after >=2nd engaged match (>=90s) with cooldown")
+
 	SaveState.matches_completed = 0
 	SaveState.review_prompted = false
+	SaveState.review_prompt_count = 0
+	SaveState.review_last_match = 0
+	SaveState.review_opened_manually = false
+	SaveState.review_pending_menu = false
 	var rv1: bool = SaveState.record_match_finished(true, 55.0)
 	var rv2: bool = SaveState.record_match_finished(true, 55.0)
-	_assert(rv1 and (not rv2), "In-App Review triggers once immediately on first victory escape and never repeats")
+	SaveState.record_match_finished(false, 45.0)
+	var rv3: bool = SaveState.record_match_finished(true, 80.0)
+	SaveState.matches_completed += 5
+	var rv4: bool = SaveState.record_match_finished(true, 80.0)
+	_assert(rv1 and (not rv2) and rv3 and (not rv4) and SaveState.review_prompt_count == 2, "In-App Review triggers on first victory, respects 3-match cooldown for 2nd victory, and caps at 2 prompts")
+
+	SaveState.matches_completed = 0
+	SaveState.review_prompted = false
+	SaveState.review_prompt_count = 0
+	SaveState.review_last_match = 0
+	SaveState.review_opened_manually = false
+	SaveState.review_pending_menu = false
+	SaveState.mark_review_opened_manually()
+	_assert((not SaveState.record_match_finished(true, 120.0)) and (not SaveState.consume_menu_review_prompt()), "Manual Rate button tap permanently disables automatic review prompts")
+
+	_assert(session.hud._btn_rate_game != null and session.hud._btn_rate_game.visible, "Settings drawer shows localized Rate Game button on native builds")
+	session.hud.show_end_screen(false, 120.0, false)
+	var rate_hidden_on_defeat: bool = not session.hud._btn_end_rate.visible
+	session.hud.show_end_screen(true, 120.0, false)
+	var rate_shown_on_victory: bool = session.hud._btn_end_rate.visible
+	session.hud._end_modal.visible = false
+	session.hud._modal_scrim.visible = false
+	_assert(rate_hidden_on_defeat and rate_shown_on_victory, "End screen shows Rate Game button on Victory only and hides it on Defeat")
 
 	# 17. v4.7.0 multilingual (TR/ES/PT), result share & end-screen peak dB checks
 	var ad_cls = preload("res://scripts/autoload/android_device.gd")
@@ -1888,6 +1922,10 @@ func _run_all_tests() -> void:
 	SaveState.best_escape_sec = 0.0
 	SaveState.matches_completed = 0
 	SaveState.review_prompted = false
+	SaveState.review_prompt_count = 0
+	SaveState.review_last_match = 0
+	SaveState.review_opened_manually = false
+	SaveState.review_pending_menu = false
 	SaveState.save_profile()
 
 	session.queue_free()
