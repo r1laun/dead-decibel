@@ -20,7 +20,8 @@ func _gui_input(event: InputEvent) -> void:
 	elif not (event is InputEventScreenDrag and event.index == _finger):
 		return
 	var thumb := float(get_theme_icon(&"grabber").get_width())
-	ratio = clampf((event.position.x - thumb * 0.5) / maxf(1.0, size.x - thumb), 0.0, 1.0)
+	var x: float = size.x - event.position.x if is_layout_rtl() else event.position.x
+	ratio = clampf((x - thumb * 0.5) / maxf(1.0, size.x - thumb), 0.0, 1.0)
 	accept_event()
 
 

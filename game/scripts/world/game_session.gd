@@ -99,6 +99,7 @@ func _ready() -> void:
 	hud.name = "BrutalHud"
 	add_child(hud)
 	hud.bind_player(player)
+	hud.rescue.peers = remote_listeners
 	hud.radio_pulsed.connect(_menu_signal)
 	hud.menu_noise.connect(func():
 		if phase == Phase.MAIN_MENU and _menu_reaction <= 0.0:
@@ -356,6 +357,8 @@ func start_match(seed_val: int, difficulty: int) -> void:
 			rl.global_position = rpos
 			rl._target_pos = rpos
 			rl.stop_voice()
+			rl.is_downed = false
+			rl.is_dead = false
 			rl.set_process(true)
 			rl.visible = not rl.is_hiding
 			peer_idx += 1
@@ -741,7 +744,7 @@ func _trigger_pa_intercom(pa_id: String, broadcast: bool) -> void:
 	var target_pos: Vector3 = st["target_speaker_pos"]
 	SynthAudio.play_2d("keypad_beep", -2.0, 1.15)
 	SynthAudio.play_3d("pa_siren", target_pos, 4.0)
-	hud.show_toast(Loc.t("TOAST_PA_TRIGGERED") % str(st["target_sector_name"]))
+	hud.show_toast(Loc.t("TOAST_PA_TRIGGERED") % FloorGenerator.get_sector_at(target_pos, Loc.current_lang))
 	if broadcast:
 		AcousticBus.emit_noise(target_pos, 38.0, 1.0, "pa_siren")
 		NetRelay.send_game_event("pa_lure", {"id": pa_id})
@@ -1309,7 +1312,7 @@ func _get_living_remote_peer_ids() -> Array[String]:
 func _first_downed_ally_name() -> String:
 	for pid in remote_listeners.keys():
 		var rp: RemoteListener = remote_listeners[pid]
-		if is_instance_valid(rp) and not rp.is_dead and (rp.is_downed or rp.is_caged):
+		if is_instance_valid(rp) and rp.needs_rescue():
 			return rp.callsign
 	return ""
 

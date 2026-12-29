@@ -8,7 +8,7 @@ import sys
 import cv2
 from PIL import Image, ImageFont, ImageDraw
 import numpy as np
-from eleven_mix import WORK, OUT, NAMES, SCENES, ROOT
+from eleven_mix import WORK, OUT, NAMES, SCENES, ROOT, EN
 
 FPS=30
 DEST=OUT/'Previews'
@@ -36,6 +36,31 @@ CAPTIONS=[
 ]
 ENDS=[None,('Скинь другу, который','спалит вас за минуту'),('Вернулся бы за ним','или открыл шлюз?'),
       ('Скинь тому самому','«профи» из отряда'),('Скинь друзьям.','Можно играть без интернета')]
+if EN:
+    HOOKS=[None,('This monster can hear you','through your mic'),
+           ('Would you go back','for your teammate?'),
+           ('15 minutes of stealth.','One “pro” on the team.'),
+           ('This co-op horror game','works offline')]
+    CAPTIONS=[
+        [],
+        [(.04,.81,'Shh…'),(.93,2.08,'Don’t even breathe.'),(2.19,3.33,'He’s right here.'),
+         (3.75,5.11,'Okay, he’s leaving…',GREEN),(6.53,7.45,'ACHOO!',RED),
+         (10.04,11.35,'Are you kidding me?')],
+        [(3.31,4.85,'Bro, you’ve got the syringe!',GOLD),(4.87,5.72,'He’s not looking!',GOLD),
+         (5.73,6.45,'Come back!',GOLD),(6.48,7.81,'I picked every lock!',GOLD),
+         (9.09,10.73,'Hey! What are you doing?!',GOLD),(10.96,12.47,'Rest in peace, buddy.')],
+        [(.04,.93,'Last key.'),(.98,2.61,'Go right, around the glass.'),(2.66,3.46,'Please.'),
+         (3.51,4.53,'Relax.',GOLD),(4.54,5.5,'I’m a pro.',GOLD),(8.92,10.33,'Nope, I’m out!',GOLD)],
+        [(.04,1.12,'Internet’s down.'),(1.21,1.90,'Now what?'),
+         (1.92,3.08,'Turn on your hotspot.',GOLD),(3.1,4.14,'This’ll be fun.',GOLD),
+         (8.29,9.5,'HE’S RIGHT THERE!',RED),(9.53,10.98,'I said whisper!',GOLD),
+         (11.17,12.97,'You got us both killed!',GOLD)]
+    ]
+    ENDS=[None,('Tag the friend who’d','get you both killed'),
+          ('Go back for him','or open the airlock?'),
+          ('Send this to the “pro”','in your squad'),
+          ('Send this to your squad.','All you need is a hotspot.')]
+STORE_LINE='Free on Google Play' if EN else 'Бесплатно в Google Play'
 FONTS=ROOT/'game/assets/fonts'
 @lru_cache(None)
 def font(size,kind):
@@ -100,10 +125,10 @@ def playfield(source,n,t,menu,grab):
     top=0
     bottom=720
     if menu:
-        w=849 if t<1.70 else 430
+        w=849 if t<1.70 else (470 if EN else 430)
         center=1242-w/2
         top=32
-        bottom=685 if t<1.70 else 516
+        bottom=685 if t<1.70 else (555 if EN else 516)
     x1=round((center-w/2)*1.5)
     x2=round((center+w/2)*1.5)
     crop=source[round(top*1.5):round(bottom*1.5),x1:x2]
@@ -150,8 +175,9 @@ def frame(n,i):
         put(pic,base,a,82)
         put(pic,base+106,b,86,GREEN)
         if t>=12:
-            put(pic,1276 if n==2 else 1360,'DEAD DECIBEL',116)
-            put(pic,1396 if n==2 else 1484,'Бесплатно в Google Play',52,WHITE,'sans')
+            brand_y=(1196 if EN else 1276) if n==2 else 1360
+            put(pic,brand_y,'DEAD DECIBEL',116)
+            put(pic,brand_y+(120 if n==2 else 124),STORE_LINE,52,WHITE,'sans')
     else:
         htime=2.0 if n==3 else 2.5
         if t<htime:
@@ -165,8 +191,8 @@ def frame(n,i):
                 y=round(top+0.202*(1990-2*top))
                 if menu: y=top-72
                 if n==3 and t<5.27: y=359
-                if n==4 and t>=9.67: y=239
-                if n==4 and 1.67<=t<4.16: y=405
+                if n==4 and t>=(8.28 if EN else 9.67): y=239
+                if n==4 and (1.70 if EN else 1.67)<=t<4.16: y=405
                 z=1+(.085 if col==RED else .027)*(1-ease(start,start+.12,t))
                 put(pic,y,txt,116 if col==RED else 73,col,'title',910,z)
     return pic
@@ -185,12 +211,15 @@ def proof():
 
 def export(n):
     name=NAMES[n]
+    title=([None,'Locker','Airlock','The Pro','Hotspot'][n] + ' / Voice preview' if EN
+           else SCENES[n-1].title+' / Проба озвучки')
     target=DEST/(name+'.mp4')
     temp=WORK/(name+'.mp4')
     cmd=['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','bgr24','-s','1080x1920','-r','30','-i','pipe:0',
         '-i',str(WORK/(name+'.wav')),'-af','volume=%.1fdB'%[0,.4,.1,.1,0][n],'-vf','scale=out_color_matrix=bt709','-c:v','libx264','-pix_fmt','yuv420p','-crf','16',
         '-preset','veryfast','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-c:a','aac','-b:a','224k',
-        '-movflags','+faststart','-metadata','title=Dead Decibel / '+SCENES[n-1].title+' / Проба озвучки',str(temp)]
+        '-movflags','+faststart','-metadata','title=Dead Decibel / '+title,
+        '-metadata:s:a:0','language='+('eng' if EN else 'rus'),str(temp)]
     with sp.Popen(cmd,stdin=sp.PIPE) as pipe:
         for i in range(SCENES[n-1].length*FPS):
             pipe.stdin.write(frame(n,i).tobytes())

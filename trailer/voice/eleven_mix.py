@@ -11,8 +11,9 @@ from lines import SCENES
 from sound import guide, load, RATE, PAD
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / 'output/ElevenLabs'
-WORK = Path(os.environ.get('DD_FRAMES', f'/tmp/dd-voice-{os.getuid()}'))
+EN = os.environ.get('DD_LANG') == 'en'
+OUT = ROOT / 'output' / ('ElevenLabs-EN' if EN else 'ElevenLabs')
+WORK = Path(os.environ.get('DD_FRAMES', '/tmp/dd-%s-%s' % ('en' if EN else 'voice',os.getuid())))
 WORK.mkdir(parents=True, exist_ok=True)
 NAMES = ['', '01-Locker', '02-Airlock', '03-Glass', '04-WiFi']
 # source, start/end in take, placement in scene, tempo, relative dB
@@ -26,6 +27,18 @@ CUTS = [
      ('lev2',13.79,15.53,8.64,1.01,1)],
     [('mark1',20.15,22.25,0.01,1.12,0), ('lev2',16.31,19.29,1.68,1.13,0),
      ('mark1',22.74,24.16,8.05,1.025,2), ('lev2',19.78,24.11,9.23,1.14,1)]]
+
+if EN:
+    CUTS = [
+        [('mark2',.10,3.67,.01,1.07,-2), ('mark2',4.06,5.55,3.68,1,-2),
+         ('lev2',0,1.52,5.76,1,2), ('mark2',6.58,7.96,9.98,1,-1),
+         ('mark1',8.75,10.91,11.43,1,1.5)],
+        [('lev2',3.55,8.82,3.06,1.10,1), ('lev2',9.45,11.34,9.00,1.08,1),
+         ('mark1',11.85,13.42,10.85,1,0)],
+        [('mark2',12.84,16.39,.015,1.03,-1), ('lev2',12.01,14.25,3.42,1.055,0),
+         ('lev2',14.97,16.63,8.65,1,1)],
+        [('mark2',17.16,19.27,0.01,1.07,0), ('lev2',17.33,19.61,1.86,1.05,0),
+         ('mark1',21.55,23.32,7.95,1.07,2), ('lev2',20.22,24.42,9.10,1.085,1)]]
 
 def sec(t):
     return round(t*RATE)
@@ -46,9 +59,9 @@ def cut(r, i, c):
     voice, a,b,start,tempo,db = c
     y = raw(['-i',str(OUT/'takes'/(voice+'.mp3')),'-ss',str(a),'-t',str(b-a)])
     # Preserve the three dry attacks while shortening the pauses between them.
-    if r==2 and i==2:
+    if not EN and r==2 and i==2:
         y=np.concatenate((y[:sec(.69)],y[sec(.91):sec(1.57)],y[sec(1.75):]))
-    if r==4 and i==3:
+    if not EN and r==4 and i==3:
         y=np.r_[y[:sec(2.25)],y[sec(2.38):]]
     save(WORK/'cut.wav',y)
     y=raw(['-i',str(WORK/'cut.wav'),'-af',f'highpass=f=85,atempo={tempo}'])
@@ -109,6 +122,10 @@ def main():
         # Master isolated speech and the preview with the in-game action.
         master(mp3/(NAMES[n]+'.mp3'),sum(voices),-16)
         fx=guide(n)[sec(PAD):]
+        if EN and n==4:
+            # Keep the last two words clear over the jump scare.
+            fx *= np.interp(np.arange(len(fx))/RATE, [11.6,11.8,12.83,12.99],
+                            [1.,.52,.52,1.])[:,None]
         # Retain the cut to silence, bring back the low room tone under the final still.
         if n!=1:
             k=sec(sc.endcard)

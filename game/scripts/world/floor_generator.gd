@@ -57,46 +57,45 @@ static func make_horror_environment(ambient_energy: float = 0.088) -> Environmen
 static func get_sector_at(pos: Vector3, lang: String = "ru") -> String:
 	var x := pos.x
 	var z := pos.z
-	var en := (lang == "en")
 
 	if z >= 16.0:
 		if x < -18.0:
-			return "B-04 / Awakening Ward" if en else "Б-04 / Палата пробуждения"
+			return Loc.translate_for("SECTOR_B_04", lang)
 		if x < -4.0:
-			return "B-05 / Staff Canteen" if en else "Б-05 / Столовая персонала"
+			return Loc.translate_for("SECTOR_B_05", lang)
 		if x < 14.0:
-			return "P-01 / South Triage" if en else "П-01 / Приёмный отсек"
-		return "S-04 / Hazmat Warehouse" if en else "С-04 / Склад химзащиты"
+			return Loc.translate_for("SECTOR_P_01", lang)
+		return Loc.translate_for("SECTOR_S_04", lang)
 
 	if z <= -16.0:
 		if x < -12.0:
-			return "K-03 / Cryo-Archive" if en else "К-03 / Криоархив"
+			return Loc.translate_for("SECTOR_K_03", lang)
 		if x <= 12.0:
-			return "A-00 / Evacuation Airlock" if en else "Ш-00 / Северный шлюз"
-		return "E-380 / Power Substation" if en else "Э-380 / Подстанция"
+			return Loc.translate_for("SECTOR_A_00", lang)
+		return Loc.translate_for("SECTOR_E_380", lang)
 
 	if x <= -18.0:
 		if z >= 2.0:
-			return "X-01 / Operating Theater" if en else "Х-01 / Операционная"
-		return "M-02 / Autopsy Morgue" if en else "М-02 / Патологоанатомия"
+			return Loc.translate_for("SECTOR_X_01", lang)
+		return Loc.translate_for("SECTOR_M_02", lang)
 
 	if x >= 18.0:
 		if z < 0.0:
-			return "G-01 / Security Command" if en else "О-01 / Пост охраны"
-		return "D-02 / Decontamination" if en else "Д-02 / Санпропускник"
+			return Loc.translate_for("SECTOR_G_01", lang)
+		return Loc.translate_for("SECTOR_D_02", lang)
 
 	if x >= -10.0 and x <= 10.0 and z >= -9.0 and z <= 9.0:
 		if x < 0.0:
-			return "C-07 / Bio-Containment Lab" if en else "Ц-07 / Биолаборатория"
-		return "C-08 / Observation Archive" if en else "Ц-08 / Архив наблюдений"
+			return Loc.translate_for("SECTOR_C_07", lang)
+		return Loc.translate_for("SECTOR_C_08", lang)
 
 	if z < -9.0:
-		return "R-N / North Ring Gallery" if en else "Г-С / Северная галерея"
+		return Loc.translate_for("SECTOR_R_N", lang)
 	if z > 9.0:
-		return "R-S / South Ring Gallery" if en else "Г-Ю / Южная галерея"
+		return Loc.translate_for("SECTOR_R_S", lang)
 	if x < 0.0:
-		return "R-W / West Ring Gallery" if en else "Г-З / Западная галерея"
-	return "R-E / East Ring Gallery" if en else "Г-В / Восточная галерея"
+		return Loc.translate_for("SECTOR_R_W", lang)
+	return Loc.translate_for("SECTOR_R_E", lang)
 
 
 static func _add_static_box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material, meta: Dictionary = {}) -> StaticBody3D:
@@ -2399,10 +2398,10 @@ static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 	# --- 4 WALL PA INTERCOM LURE STATIONS (ALL buttons facing into room, zero obstructions!) ---
 	var pa_stations: Dictionary = {}
 	var pa_specs := [
-		["pa_canteen", Vector3(-13.6, 1.25, 27.68), 0.0, Vector3(25.0, 1.5, -22.0), "Энергоблок / Substation"],
-		["pa_morgue", Vector3(-31.68, 1.25, -1.6), -PI * 0.5, Vector3(24.0, 1.5, 22.0), "Склад / Warehouse"],
-		["pa_gen", Vector3(22.0, 1.25, -27.68), PI, Vector3(-25.0, 1.5, -7.0), "Морг / Morgue"],
-		["pa_obs", Vector3(9.68, 1.25, 3.4), PI * 0.5, Vector3(-11.0, 1.5, 22.0), "Столовая / Canteen"],
+		["pa_canteen", Vector3(-13.6, 1.25, 27.68), 0.0, Vector3(25.0, 1.5, -22.0)],
+		["pa_morgue", Vector3(-31.68, 1.25, -1.6), -PI * 0.5, Vector3(24.0, 1.5, 22.0)],
+		["pa_gen", Vector3(22.0, 1.25, -27.68), PI, Vector3(-25.0, 1.5, -7.0)],
+		["pa_obs", Vector3(9.68, 1.25, 3.4), PI * 0.5, Vector3(-11.0, 1.5, 22.0)],
 	]
 	for ps in pa_specs:
 		var paid: String = ps[0]
@@ -2429,7 +2428,6 @@ static func build_facility_map(parent: Node3D, rng_seed: int) -> Dictionary:
 			"id": paid,
 			"pos": papos,
 			"target_speaker_pos": ps[3],
-			"target_sector_name": ps[4],
 			"cooldown": 0.0
 		}
 

@@ -59,6 +59,7 @@ func _create_actor(skin: int) -> Dictionary:
 	var caption := Label3D.new()
 	caption.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	caption.font_size = 38
+	caption.font = preload("res://assets/fonts/IBMPlexSans-SemiBold.ttf")
 	caption.outline_size = 9
 	caption.pixel_size = .00265
 	caption.position.y = 1.99

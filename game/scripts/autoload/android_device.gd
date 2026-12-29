@@ -22,6 +22,10 @@ static func build_invite_message(code: String, address: String = "", lang: Strin
 	match lang:
 		"ru":
 			body = "Заходи ко мне в кооп-хоррор Dead Decibel! Код комнаты: %s" % invite_token
+		"ar":
+			body = "انضم إلى فريقي في Dead Decibel! رمز الغرفة %s" % invite_token
+		"id":
+			body = "Gabung di lobi Dead Decibel milikku! Kode lobi %s" % invite_token
 		"tr":
 			body = "Dead Decibel korku lobime katil! Oda kodu: %s" % invite_token
 		"es":
@@ -35,6 +39,10 @@ static func build_invite_message(code: String, address: String = "", lang: Strin
 	match lang:
 		"ru":
 			return "%s\nСкачать в Google Play: %s" % [body, PLAY_STORE_INVITE_URL]
+		"ar":
+			return "%s\nحمّل اللعبة من Google Play %s" % [body, PLAY_STORE_INVITE_URL]
+		"id":
+			return "%s\nUnduh di Google Play %s" % [body, PLAY_STORE_INVITE_URL]
 		"tr":
 			return "%s\nGoogle Play'den indir: %s" % [body, PLAY_STORE_INVITE_URL]
 		"es":
@@ -55,6 +63,10 @@ static func build_result_share_message(victory: bool, elapsed_sec: float, peak_d
 		match lang:
 			"ru":
 				body = "Выбрался из НИИ-07 в Dead Decibel за %s (пик шума: %d дБ)! Сможешь тише?" % [t_str, db]
+			"ar":
+				body = "هربت من NII-07 في Dead Decibel خلال %s بأعلى ضجيج %d ديسيبل! هل تستطيع الهرب بهدوء أكثر؟" % [t_str, db]
+			"id":
+				body = "Aku lolos dari NII-07 di Dead Decibel dalam %s (puncak suara %d dB)! Bisa lebih senyap?" % [t_str, db]
 			"tr":
 				body = "Dead Decibel'de NII-07'den %s surede kactim (en yuksek ses: %d dB)! Daha sessiz kacabilir misin?" % [t_str, db]
 			"es":
@@ -67,6 +79,10 @@ static func build_result_share_message(victory: bool, elapsed_sec: float, peak_d
 		match lang:
 			"ru":
 				body = "Слухач-07 услышал меня в Dead Decibel на %d дБ (продержался %s). Попробуй выжить!" % [db, t_str]
+			"ar":
+				body = "سمعني المستمع-07 في Dead Decibel عند %d ديسيبل. صمدت %s. هل تستطيع النجاة؟" % [db, t_str]
+			"id":
+				body = "Pendengar-07 mendengarku di Dead Decibel pada %d dB. Aku bertahan %s. Bisakah kamu lolos?" % [db, t_str]
 			"tr":
 				body = "Dinleyici-07 beni Dead Decibel'de %d dB seste yakaladi (%s). Hayatta kalabilir misin?" % [db, t_str]
 			"es":

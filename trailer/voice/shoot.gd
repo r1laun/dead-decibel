@@ -3,6 +3,7 @@ extends Node
 # Rehearsal blocking in the game's own session, using the real camera, HUD,
 # level, remote player interpolation, animation clips and catch sequence.
 var args := OS.get_cmdline_user_args()
+var english := OS.get_environment("DD_LANG") == "en"
 var view := SubViewport.new()
 var s: GameSession
 var p: ListenerPlayer
@@ -19,12 +20,12 @@ func _ready():
 func record():
 	SaveState.profile_path = args[0].path_join("profile.json")
 	SaveState.mic_mode = SaveState.MIC_OFF
-	SaveState.callsign = "ТИХОНЯ"
+	SaveState.callsign = "GHOST" if english else "ТИХОНЯ"
 	SaveState.callsign_set = true
 	SaveState.tutorial_completed = true
 	SaveState.language_confirmed = true
 	SaveState.double_tap_hints_done = 3
-	Loc.set_language("ru")
+	Loc.set_language("en" if english else "ru")
 	view.size = Vector2i(1280, 720)
 	if "dub" in args:
 		view.size_2d_override = view.size
@@ -159,6 +160,8 @@ func expose():
 	assert(err == OK)
 
 func mate(id: String, skin: int, x: float, z: float, yaw: float, low := false, down := false):
+	if english:
+		id = {"МАКС":"MAX", "ПРОФИ":"PRO", "ДОК":"DOC"}.get(id, id)
 	s._on_peer_updated(id, {"callsign":id, "suit":skin, "pos":[x, 0, z], "yaw":yaw,
 		"pitch":-0.18, "crouch":low, "downed":down, "flash":true})
 

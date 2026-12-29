@@ -443,6 +443,7 @@ const AndroidDevice := preload("res://scripts/autoload/android_device.gd")
 var _card_coop: CoopBrowser
 
 var _card_settings: PanelContainer
+var _settings_contents: VBoxContainer
 var _set_title_lbl: Label
 var _lbl_sens: Label
 var _val_sens_lbl: Label
@@ -554,6 +555,7 @@ var _joy_base: Control
 var _joy_knob: Control
 var _joy_sprinting: bool = false
 const ACTION_SIZE := Vector2(96, 96)
+const HUD_BUTTON_OPACITY := 0.5
 const THUMB_ORIGIN := Vector2(-308, -282)
 const ACTION_PITCH := 112.0
 var _btn_sprint: Button
@@ -623,13 +625,6 @@ func _ready() -> void:
 	refresh_texts()
 
 
-func _tr_or(key: String, ru_fb: String, en_fb: String) -> String:
-	var res := Loc.t(key)
-	if res == key:
-		return ru_fb if Loc.current_lang == "ru" else en_fb
-	return res
-
-
 func _get_reduce_motion() -> bool:
 	return bool(SaveState.get("reduce_motion"))
 
@@ -643,6 +638,7 @@ func _load_font_safe(path: String, fallback: Font) -> Font:
 	if ResourceLoader.exists(path):
 		var f := load(path) as Font
 		if f != null:
+			f.fallbacks = [preload("res://assets/fonts/IBMPlexSansArabic-Medium.ttf")]
 			return f
 	return fallback
 
@@ -670,12 +666,14 @@ func _load_fonts_and_build_theme() -> void:
 	var fv_disp := FontVariation.new()
 	fv_disp.base_font = oswald_base
 	fv_disp.variation_opentype = {"wght": 650}
+	fv_disp.fallbacks = oswald_base.fallbacks
 	fv_disp.spacing_glyph = 2
 	_font_display = fv_disp
 
 	var fv_disp_md := FontVariation.new()
 	fv_disp_md.base_font = oswald_base
 	fv_disp_md.variation_opentype = {"wght": 550}
+	fv_disp_md.fallbacks = oswald_base.fallbacks
 	fv_disp_md.spacing_glyph = 1
 	_font_display_md = fv_disp_md
 
@@ -1153,6 +1151,8 @@ func _build_all_ui() -> void:
 
 func _build_main_menu() -> void:
 	_menu_root = Control.new()
+	# The menu and crew panel must stay clear of the 3D actors on the right.
+	_menu_root.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	_menu_root.theme = _theme
 	_menu_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_menu_root)
@@ -1343,6 +1343,7 @@ func _build_main_menu() -> void:
 
 	var stv := VBoxContainer.new()
 	stv.add_theme_constant_override("separation", 8)
+	_settings_contents = stv
 	_card_settings.add_child(stv)
 
 	_set_title_lbl = _make_drawer_header(stv, func(): _switch_menu_card(""))
@@ -1460,6 +1461,8 @@ func _build_main_menu() -> void:
 	_btn_lang.pressed.connect(func():
 		SynthAudio.play_2d("ui_click", -5.0)
 		Loc.toggle_language()
+		SaveState.language_override = Loc.current_lang
+		SaveState.language_confirmed = true
 		SaveState.save_profile()
 	)
 	toggle_grid.add_child(_btn_lang)
@@ -1583,7 +1586,7 @@ func _turn_page(direction: int) -> void:
 	_how_index.text = "%d / 4" % _how_page
 	_page_buttons[0].text = Loc.t("MENU_BACK")
 	_page_buttons[1].text = Loc.t("TUT_NEXT")
-	_how_sketch.custom_minimum_size.y = 292 if _is_touch_device else 154
+	_how_sketch.custom_minimum_size.y = 248 if _is_touch_device else 154
 	_how_body_lbl.text = _field_text(_how_page)
 
 
@@ -1606,14 +1609,16 @@ func _build_welcome() -> void:
 	headset.custom_minimum_size.y = 190
 	column.add_child(headset)
 	var title := Label.new()
-	title.text = "LANGUAGE  /  ЯЗЫК  /  DİL  /  IDIOMA"
+	title.text = "LANGUAGE  /  ЯЗЫК  /  اللغة  /  BAHASA"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 28)
 	title.add_theme_font_override("font", _font_sans_bold)
 	column.add_child(title)
-	var languages := HBoxContainer.new()
-	languages.add_theme_constant_override("separation", 10)
-	column.add_child(languages)
+	var languages: Array[Button] = []
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 10)
+	column.add_child(rows)
+	var row: HBoxContainer
 	var tip := Label.new()
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tip.add_theme_font_size_override("font_size", 24)
@@ -1627,19 +1632,26 @@ func _build_welcome() -> void:
 	var choose := func(code: String):
 		if Loc.current_lang != code:
 			Loc.set_language(code)
+		tip.add_theme_font_override("font", _font_sans)
 		tip.text = Loc.t("HEADSET_TIP")
 		confirm.text = Loc.t("ENTER_BUNKER")
-		for b in languages.get_children():
+		for b in languages:
 			_style_button(b, false, b.get_meta("lang") == code)
 			b.add_theme_font_override("font", _font_sans_bold)
-			b.add_theme_font_size_override("font_size", 23)
-	for i in Loc.SUPPORTED_LANGS.size():
+			b.add_theme_font_size_override("font_size", 20 if b.get_meta("lang") == "id" else 23)
+	for code in Loc.SUPPORTED_LANGS:
+		if languages.size() % 4 == 0:
+			row = HBoxContainer.new()
+			row.alignment = BoxContainer.ALIGNMENT_CENTER
+			row.add_theme_constant_override("separation", 10)
+			rows.add_child(row)
 		var lang_btn := Button.new()
-		lang_btn.text = ["English","Русский","Türkçe","Español","Português"][i]
-		lang_btn.set_meta("lang",Loc.SUPPORTED_LANGS[i])
+		lang_btn.text = Loc.NATIVE_NAMES[code]
+		lang_btn.set_meta("lang",code)
 		lang_btn.custom_minimum_size = Vector2(174,68)
-		lang_btn.pressed.connect(choose.bind(Loc.SUPPORTED_LANGS[i]))
-		languages.add_child(lang_btn)
+		lang_btn.pressed.connect(choose.bind(code))
+		languages.append(lang_btn)
+		row.add_child(lang_btn)
 	confirm.pressed.connect(func():
 		SaveState.language_confirmed = true
 		SaveState.language_override = Loc.current_lang
@@ -1666,13 +1678,20 @@ func _draw_stick_hex(ctrl: Control, knob: bool) -> void:
 		ctrl.draw_polyline(outline, Color(edge, .42), 1.0, true)
 
 
+var rescue := preload("res://scripts/ui/rescue_overlay.gd").new()
+
 func _build_gameplay_hud() -> void:
 	_hud_root = Control.new()
+	# Touch regions and world projection are in physical screen coordinates.
+	# Text direction stays automatic even on devices with an RTL system locale.
+	_hud_root.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	_hud_root.theme = _theme
 	_hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.visible = false
 	add_child(_hud_root)
+	rescue.font = _font_sans_bold
+	_hud_root.add_child(rescue)
 
 	# 1. TOP-LEFT: Pause + Clean Centered Dossier Toggle + Identical-Width Field Dossier & Orientation Cards
 	var tl_col := VBoxContainer.new()
@@ -1693,14 +1712,17 @@ func _build_gameplay_hud() -> void:
 	_btn_pause.draw.connect(func():
 		var c := _btn_pause.size * 0.5
 		var col := COL_SODIUM if _btn_pause.is_hovered() else COL_PAPER
-		_btn_pause.draw_rect(Rect2(c + Vector2(-6.0, -7.0), Vector2(3.5, 14.0)), col, true)
-		_btn_pause.draw_rect(Rect2(c + Vector2(2.5, -7.0), Vector2(3.5, 14.0)), col, true)
+		for x in [-10, 4]:
+			_btn_pause.draw_rect(Rect2(c + Vector2(x, -12), Vector2(6, 24)), col)
 	)
 	_btn_pause.pressed.connect(func(): toggle_pause_modal(true))
 	tl_row.add_child(_btn_pause)
 
 	_btn_dossier = Button.new()
-	_btn_dossier.custom_minimum_size = Vector2(196, 58)
+	_btn_dossier.custom_minimum_size = Vector2(226, 58)
+	_btn_dossier.icon = AssetLibrary.get_icon("ui_journal")
+	_btn_dossier.add_theme_constant_override("icon_max_width", 32)
+	_btn_dossier.add_theme_constant_override("h_separation", 10)
 	_btn_dossier.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_button(_btn_dossier, false, false)
 	_btn_dossier.add_theme_font_override("font", _font_mono_bold)
@@ -1979,7 +2001,7 @@ func _build_gameplay_hud() -> void:
 	_prompt_icon.texture = AssetLibrary.get_icon("ui_hand")
 	_prompt_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_prompt_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_prompt_icon.custom_minimum_size = Vector2(22, 22)
+	_prompt_icon.custom_minimum_size = Vector2(32, 32)
 	_prompt_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	phb.add_child(_prompt_icon)
 
@@ -2077,7 +2099,7 @@ func _build_gameplay_hud() -> void:
 	_anchor_box(_joy_base, 0.0, 1.0, 0.0, 1.0, JOY_OFFSET_LEFT, JOY_OFFSET_BOTTOM - JOY_SIZE, JOY_OFFSET_LEFT + JOY_SIZE, JOY_OFFSET_BOTTOM)
 	_joy_base.custom_minimum_size = Vector2(JOY_SIZE, JOY_SIZE)
 	_joy_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_joy_base.modulate.a = .5
+	_joy_base.modulate.a = HUD_BUTTON_OPACITY
 	_joy_base.draw.connect(_draw_stick_hex.bind(_joy_base, false))
 	_hud_root.add_child(_joy_base)
 
@@ -2089,14 +2111,14 @@ func _build_gameplay_hud() -> void:
 	_joy_base.add_child(_joy_knob)
 
 	# Two fixed columns with a separate utility row
-	_btn_sprint = _make_icon_action_btn("ui_run", 1, 1)
+	_btn_sprint = _make_icon_action_btn("ui_run", 0, 1)
 	_btn_sprint.pressed.connect(func():
 		if player != null:
 			SynthAudio.play_2d("ui_click", -9.0)
 			player.toggle_touch_sprint()
 	)
 
-	_btn_crouch = _make_icon_action_btn("ui_crouch", 0, 1)
+	_btn_crouch = _make_icon_action_btn("ui_crouch", 1, 1)
 	_btn_crouch.pressed.connect(func():
 		if player != null:
 			player.toggle_crouch()
@@ -2126,7 +2148,7 @@ func _build_gameplay_hud() -> void:
 
 	# Touch pairs the flashlight and radio below the room name. Desktop keeps a standalone mic.
 	_btn_mic_hud = Button.new()
-	_btn_mic_hud.custom_minimum_size = ACTION_SIZE
+	_position_action(_btn_mic_hud, 1, -1)
 	_apply_touch_btn_highlight(_btn_mic_hud, false, COL_PHOSPHOR)
 	_btn_mic_hud.button_down.connect(func():
 		if SaveState != null and SaveState.mic_mode == SaveState.MIC_PTT:
@@ -2147,17 +2169,7 @@ func _build_gameplay_hud() -> void:
 	_btn_mic_hud.draw.connect(_draw_mic_meter)
 	_hud_root.add_child(_btn_mic_hud)
 
-	_mic_hud_icon = TextureRect.new()
-	_mic_hud_icon.texture = AssetLibrary.get_icon("ui_mic_off")
-	_mic_hud_icon.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_mic_hud_icon.offset_left = 12
-	_mic_hud_icon.offset_top = 7
-	_mic_hud_icon.offset_right = -12
-	_mic_hud_icon.offset_bottom = -17
-	_mic_hud_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_mic_hud_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_mic_hud_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_btn_mic_hud.add_child(_mic_hud_icon)
+	_mic_hud_icon = _add_action_icon(_btn_mic_hud, "ui_mic_off")
 
 	# Keep legacy _btn_ptt hidden so mic is unified in _btn_mic_hud
 	_btn_ptt = Button.new()
@@ -2202,8 +2214,8 @@ func _build_gameplay_hud() -> void:
 	)
 	_hud_root.add_child(_tap_ripple_ctrl)
 
-	for key in [_btn_pause, _btn_dossier, _btn_spectate_next, _btn_mic_hud, _btn_sprint, _btn_crouch, _btn_fan, _btn_drop, _btn_flashlight] + _slot_btns:
-		key.modulate.a = .5
+	for key in [_btn_pause, _btn_dossier, _btn_spectate_next] + _slot_btns:
+		key.modulate.a = HUD_BUTTON_OPACITY
 	_is_touch_device = OS.get_name() == "Android" or DisplayServer.is_touchscreen_available()
 	_set_touch_controls_visible(_is_touch_device)
 
@@ -2230,10 +2242,6 @@ func _set_touch_controls_visible(vis: bool) -> void:
 			w.visible = eff
 	if _btn_mic_hud != null:
 		_btn_mic_hud.visible = not is_spec
-		if eff:
-			_position_action(_btn_mic_hud, 1, -1)
-		else:
-			_anchor_box(_btn_mic_hud, 1, 0, 1, 0, -124, 62, -28, 158)
 	_sync_drop_button()
 	if _btn_ptt != null:
 		_btn_ptt.visible = false
@@ -2245,7 +2253,7 @@ func _sync_drop_button() -> void:
 	_btn_drop.visible = _touch_controls_visible and player != null and not player.is_dead
 	var empty := player == null or player.get_equipped_item().is_empty()
 	_btn_drop.disabled = empty
-	_btn_drop.modulate = Color(.55,.55,.55,.5) if empty else Color(1,1,1,.5)
+	_btn_drop.modulate = Color(Color(.55, .55, .55) if empty else Color.WHITE, HUD_BUTTON_OPACITY)
 
 
 func _position_action(b: Button, column: int, row: int) -> void:
@@ -2262,20 +2270,20 @@ func _make_icon_action_btn(icon_id: String, column: int, row: int) -> Button:
 	_position_action(b, column, row)
 	_apply_touch_btn_highlight(b, false, COL_SODIUM)
 	_hud_root.add_child(b)
+	_add_action_icon(b, icon_id)
+	return b
 
+
+func _add_action_icon(b: Button, icon_id: String) -> TextureRect:
+	b.modulate.a = HUD_BUTTON_OPACITY
 	var tr := TextureRect.new()
 	tr.texture = AssetLibrary.get_icon(icon_id)
-	tr.set_anchors_preset(Control.PRESET_FULL_RECT)
-	var pad := int(round(ACTION_SIZE.x * 0.13))
-	tr.offset_left = pad
-	tr.offset_top = pad
-	tr.offset_right = -pad
-	tr.offset_bottom = -pad
+	_anchor_box(tr, 0, 0, 1, 1, 12, 12, -12, -12)
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(tr)
-	return b
+	return tr
 
 
 func _apply_touch_btn_highlight(b: Button, active: bool, active_col: Color, idle_border_col: Color = COL_RULE_STRONG) -> void:
@@ -2291,17 +2299,12 @@ func _apply_touch_btn_highlight(b: Button, active: bool, active_col: Color, idle
 		var plate := _make_box(active_col.darkened(.55) if mode == "pressed" else bg, active_col if lit else idle_border_col, 0, 0, 0, 2 if lit else 1)
 		b.add_theme_stylebox_override(mode, plate)
 	b.add_theme_stylebox_override("disabled", b.get_theme_stylebox("normal"))
-	b.set_meta("lamp", active_col if active else COL_PAPER_DIM)
-	if b != _btn_mic_hud and not b.has_meta("lamp_draw"):
-		b.set_meta("lamp_draw", true)
-		b.draw.connect(func():
-			b.draw_rect(Rect2(b.size.x*.38, b.size.y-7, b.size.x*.24, 3), b.get_meta("lamp"))
-		)
 	b.queue_redraw()
 
 
 func _build_safe_keypad_modal() -> void:
 	_safe_modal = PanelContainer.new()
+	_safe_modal.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	_safe_modal.theme = _theme
 	_anchor_box(_safe_modal, 0.5, 0.5, 0.5, 0.5, -238.0, -256.0, 238.0, 256.0)
 	_safe_modal.custom_minimum_size = Vector2(376, 472)
@@ -2710,7 +2713,7 @@ func _update_sector_label() -> void:
 	if _sector_lbl == null:
 		return
 	if _sector_text.is_empty():
-		_sector_lbl.text = _tr_or("SECTOR_DEFAULT", "НИИ-07 / КАРАНТИННЫЙ ЭТАЖ", "NII-07 / QUARANTINE FLOOR")
+		_sector_lbl.text = Loc.t("SECTOR_DEFAULT")
 	else:
 		_sector_lbl.text = _sector_text
 
@@ -2752,7 +2755,7 @@ func show_cage_curtain(visible_flag: bool) -> void:
 func show_loading_curtain(visible_flag: bool) -> void:
 	_black_curtain.visible = visible_flag
 	if visible_flag:
-		_curtain_title.text = "ЗАГРУЗКА НИИ-07…" if Loc.current_lang == "ru" else "LOADING NII-07…"
+		_curtain_title.text = Loc.t("LOADING")
 		_curtain_sub.text = ""
 		_curtain_sub.visible = false
 		_curtain_title.modulate.a = 1.0
@@ -3134,13 +3137,13 @@ func _refresh_record_readout() -> void:
 			var mins := int(best) / 60
 			var secs := int(best) % 60
 			var t_str := "%02d:%02d" % [mins, secs]
-			_record_lbl.text = ("ПОБЕГОВ: %d · ЛУЧШЕЕ: %s" % [esc, t_str]) if Loc.current_lang == "ru" else ("ESCAPES: %d · BEST: %s" % [esc, t_str])
+			_record_lbl.text = Loc.t("RECORD") % [esc, t_str]
 		else:
-			_record_lbl.text = ("ПОБЕГОВ: %d" % esc) if Loc.current_lang == "ru" else ("ESCAPES: %d" % esc)
+			_record_lbl.text = Loc.t("ESCAPES") % esc
 		_record_lbl.add_theme_color_override("font_color", COL_PHOSPHOR)
 		_set_corner_tick_color(_record_plate, COL_PHOSPHOR)
 	else:
-		_record_lbl.text = "ПОБЕГОВ: 0" if Loc.current_lang == "ru" else "ESCAPES: 0"
+		_record_lbl.text = Loc.t("ESCAPES") % 0
 		_record_lbl.add_theme_color_override("font_color", COL_SODIUM)
 		_set_corner_tick_color(_record_plate, Color(COL_SODIUM, 0.65))
 
@@ -3154,6 +3157,9 @@ func _on_quit_pressed() -> void:
 
 
 func refresh_texts() -> void:
+	var direction := Control.LAYOUT_DIRECTION_RTL if Loc.current_lang == "ar" else Control.LAYOUT_DIRECTION_LTR
+	for panel in [_settings_contents, _pause_modal, _end_modal]:
+		panel.layout_direction = direction
 	var title_txt := Loc.t("GAME_TITLE")
 	_menu_title_lbl.text = title_txt.replace(" ", "\n")
 	var title_fs := 82
@@ -3195,12 +3201,12 @@ func refresh_texts() -> void:
 	_btn_gyro.add_theme_font_size_override("font_size", 19)
 
 	var hap_on := SaveState.haptics_enabled
-	_btn_haptics.text = "%s: %s" % [_tr_or("SET_HAPTICS", "Вибрация", "Haptics"), Loc.t("ON" if hap_on else "OFF")]
+	_btn_haptics.text = "%s: %s" % [Loc.t("SET_HAPTICS"), Loc.t("ON" if hap_on else "OFF")]
 	_style_button(_btn_haptics, false, hap_on)
 	_btn_haptics.add_theme_font_size_override("font_size", 19)
 
 	var rm_on := _get_reduce_motion()
-	_btn_reduce_motion.text = "%s: %s" % [_tr_or("SET_REDUCE_MOTION", "Меньше движения", "Reduce motion"), Loc.t("ON" if rm_on else "OFF")]
+	_btn_reduce_motion.text = "%s: %s" % [Loc.t("SET_REDUCE_MOTION"), Loc.t("ON" if rm_on else "OFF")]
 	_style_button(_btn_reduce_motion, false, rm_on)
 	_btn_reduce_motion.add_theme_font_size_override("font_size", 19)
 
@@ -3220,16 +3226,16 @@ func refresh_texts() -> void:
 	_turn_page(0)
 	_manual_keys_grid.visible = not _is_touch_device
 	var key_copy := {
-		"KEY_MOVE": _tr_or("KEY_MOVE", "Движение", "Move"),
-		"KEY_SPRINT": _tr_or("KEY_SPRINT", "Бег", "Sprint"),
-		"KEY_INTERACT": _tr_or("KEY_INTERACT", "Действие", "Interact"),
-		"KEY_LIGHT": _tr_or("KEY_LIGHT", "Фонарь", "Flashlight"),
-		"KEY_CELL": _tr_or("KEY_CELL", "Смена батареи", "Swap battery"),
-		"KEY_CROUCH": _tr_or("KEY_CROUCH", "Присед", "Crouch"),
-		"KEY_COOLING": _tr_or("KEY_COOLING", "Отключить охлаждение", "Stop cooling"),
-		"KEY_THROW": _tr_or("KEY_THROW", "Бросить", "Throw / drop"),
-		"KEY_USE": _tr_or("KEY_USE", "Применить", "Use item"),
-		"KEY_DOSSIER": _tr_or("KEY_DOSSIER", "Досье", "Dossier"),
+		"KEY_MOVE": Loc.t("KEY_MOVE"),
+		"KEY_SPRINT": Loc.t("KEY_SPRINT"),
+		"KEY_INTERACT": Loc.t("KEY_INTERACT"),
+		"KEY_LIGHT": Loc.t("KEY_LIGHT"),
+		"KEY_CELL": Loc.t("KEY_CELL"),
+		"KEY_CROUCH": Loc.t("KEY_CROUCH"),
+		"KEY_COOLING": Loc.t("KEY_COOLING"),
+		"KEY_THROW": Loc.t("KEY_THROW"),
+		"KEY_USE": Loc.t("KEY_USE"),
+		"KEY_DOSSIER": Loc.t("KEY_DOSSIER"),
 	}
 	for row_d in _manual_key_rows:
 		var lbl: Label = row_d["lbl"]
@@ -3492,30 +3498,29 @@ func _on_mic_state_changed() -> void:
 	if _hud_root.visible:
 		match AcousticBus.mic_state:
 			AcousticBus.MicState.DENIED:
-				show_toast("Разрешите микрофон в настройках приложения" if Loc.current_lang == "ru" else "Allow microphone access in app settings")
+				show_toast(Loc.t("MIC_ACCESS"))
 			AcousticBus.MicState.SILENT:
-				show_toast("Нет сигнала. Проверьте доступ к микрофону" if Loc.current_lang == "ru" else "No signal. Check microphone access")
+				show_toast(Loc.t("MIC_CHECK"))
 			AcousticBus.MicState.FAILED:
-				show_toast("Микрофон недоступен. Повторяем…" if Loc.current_lang == "ru" else "Mic unavailable. Retrying…")
+				show_toast(Loc.t("MIC_RETRY"))
 
 
 func mic_status_text() -> String:
-	var ru := Loc.current_lang == "ru"
 	if SaveState.mic_mode == SaveState.MIC_OFF:
 		return Loc.t("MIC_OFF")
 	match AcousticBus.mic_state:
 		AcousticBus.MicState.DENIED:
-			return "Нет доступа · настройки Android" if ru else "Denied · check app permissions"
+			return Loc.t("MIC_DENIED")
 		AcousticBus.MicState.SILENT:
-			var mode_label := ("По кнопке" if ru else "PTT") if SaveState.mic_mode == SaveState.MIC_PTT else ("Авто" if ru else "Auto")
-			return mode_label + (" · Нет сигнала" if ru else " · No signal")
+			var mode_label := Loc.t("MIC_HOLD" if SaveState.mic_mode == SaveState.MIC_PTT else "MIC_AUTOMATIC")
+			return mode_label + " · " + Loc.t("MIC_NO_SIGNAL")
 		AcousticBus.MicState.FAILED:
-			return "Повторяем…" if ru else "Retrying…"
+			return Loc.t("RETRYING")
 		AcousticBus.MicState.WAITING, AcousticBus.MicState.STARTING:
-			return "Подключение…" if ru else "Starting…"
+			return Loc.t("MIC_STARTING")
 	var mode := Loc.t("MIC_AUTO")
 	if SaveState.mic_mode == SaveState.MIC_PTT:
-		mode = ("Удерживайте кнопку" if ru else "Hold to talk") if _is_touch_device else Loc.t("MIC_PTT")
+		mode = Loc.t("HOLD_FOR_VOICE") if _is_touch_device else Loc.t("MIC_PTT")
 	return mode + (" ●" if AcousticBus.mic_available else "")
 
 
@@ -3527,21 +3532,22 @@ func _refresh_mic_settings() -> void:
 
 
 func _draw_mic_meter() -> void:
-	# The meter replaces the utility button's small status lamp.
+	if not AcousticBus.mic_available:
+		return
 	var size := _btn_mic_hud.size
-	var level := AcousticBus.mic_level if AcousticBus.mic_available else 0.0
+	var level := AcousticBus.mic_level
 	const SEGMENTS := 10
 	const PITCH := 6
 	var x := roundf((size.x - (SEGMENTS * PITCH - 2)) * 0.5)
-	var y := size.y - 14.0
-	_btn_mic_hud.draw_rect(Rect2(x - 2, y - 2, SEGMENTS * PITCH + 2, 10), COL_INK)
+	var y := size.y - 9.0
+	_btn_mic_hud.draw_rect(Rect2(x - 2, y - 1, SEGMENTS * PITCH + 2, 7), COL_INK)
 	for i in SEGMENTS:
-		var color := COL_RULE_STRONG if AcousticBus.mic_available else COL_RULE
+		var color := COL_RULE_STRONG
 		if i < ceili(level * SEGMENTS):
 			color = COL_PHOSPHOR
 			if i >= floori(AcousticBus.VOICE_ALERT_LEVEL * SEGMENTS):
 				color = COL_SIGNAL if level > AcousticBus.VOICE_ALERT_LEVEL else COL_SODIUM
-		_btn_mic_hud.draw_rect(Rect2(x + i * PITCH, y, 4, 6), color)
+		_btn_mic_hud.draw_rect(Rect2(x + i * PITCH, y, 4, 5), color)
 
 
 func _refresh_mic_hud_visual() -> void:
@@ -3556,7 +3562,6 @@ func _refresh_mic_hud_visual() -> void:
 	var active_col := COL_SIGNAL if AcousticBus.mic_level > AcousticBus.VOICE_ALERT_LEVEL else COL_PHOSPHOR
 	var idle_col := Color(COL_SIGNAL, 0.62) if SaveState.mic_mode == SaveState.MIC_OFF else COL_SODIUM
 	_apply_touch_btn_highlight(_btn_mic_hud, live, active_col, idle_col)
-	_btn_mic_hud.modulate.a = 0.95 if live else 0.5
 	if live:
 		_btn_mic_hud.queue_redraw()
 

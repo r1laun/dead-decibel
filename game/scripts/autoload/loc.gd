@@ -1,13 +1,96 @@
 extends Node
 
 const LocExtra := preload("res://scripts/autoload/loc_extra.gd")
-const SUPPORTED_LANGS := ["en", "ru", "tr", "es", "pt"]
+const SUPPORTED_LANGS := ["en", "ru", "tr", "es", "pt", "ar", "id"]
+const NATIVE_NAMES := {"en":"English", "ru":"Русский", "tr":"Türkçe", "es":"Español", "pt":"Português", "ar":"العربية", "id":"Bahasa Indonesia"}
 
 signal language_changed(lang: String)
 
 var current_lang: String = "en"
 
 const STRINGS: Dictionary = {
+	"RESCUE_DISTANCE": {"ru": "%d м", "en": "%d m", "ar": "%d م", "id": "%d m"},
+	"LOBBY_NICK_DEFAULT": {"ru": "Имя по умолчанию: ", "en": "Default name: ", "ar": "الاسم المقترح ", "id": "Nama bawaan "},
+	"LOBBY_TITLE": {"ru": "Кооператив", "en": "Co-op", "ar": "لعب تعاوني", "id": "Main bersama"},
+	"LOBBY_REFRESH": {"ru": "Обновить", "en": "Refresh", "ar": "تحديث", "id": "Segarkan"},
+	"LOBBY_LOOPBACK": {"ru": "127.0.0.1", "en": "127.0.0.1", "ar": "127.0.0.1", "id": "127.0.0.1"},
+	"LOBBY_LOCAL": {"ru": "Локально (Wi-Fi)", "en": "Local (Wi-Fi)", "ar": "محلي (Wi-Fi)", "id": "Lokal (Wi-Fi)"},
+	"LOBBY_ONLINE": {"ru": "Онлайн", "en": "Online", "ar": "عبر الإنترنت", "id": "Online"},
+	"LOBBY_CALLSIGN": {"ru": "ПОЗЫВНОЙ", "en": "CALLSIGN", "ar": "اسم اللاعب", "id": "NAMA"},
+	"LOBBY_CODE": {"ru": "КОД ЛОББИ", "en": "LOBBY CODE", "ar": "رمز الغرفة", "id": "KODE LOBI"},
+	"LOBBY_INVITE": {"ru": "ПРИГЛАШЕНИЕ", "en": "INVITE", "ar": "الدعوة", "id": "UNDANGAN"},
+	"LOBBY_CODE_SERVER": {"ru": "КОД ЛОББИ ИЛИ СЕРВЕР", "en": "LOBBY CODE OR SERVER", "ar": "رمز الغرفة أو الخادم", "id": "KODE LOBI ATAU SERVER"},
+	"LOBBY_EXAMPLE": {"ru": "ABCD или wss://…", "en": "ABCD or wss://…", "ar": "ABCD أو wss://…", "id": "ABCD atau wss://…"},
+	"LOBBY_PASTE": {"ru": "Вставьте приглашение", "en": "Paste an invitation", "ar": "ألصق الدعوة", "id": "Tempel undangan"},
+	"LOBBY_JOIN": {"ru": "Войти", "en": "Join", "ar": "انضمام", "id": "Gabung"},
+	"LOBBY_PASTE_HELP": {"ru": "Вставьте приглашение ведущего (wss://…#КОД) или адрес WSS-сервера, чтобы создать комнату.", "en": "Paste a host’s invite (wss://…#CODE) or a WSS server address to create a room.", "ar": "ألصق دعوة المضيف (wss://…#CODE) أو عنوان خادم WSS لإنشاء غرفة.", "id": "Tempel undangan (wss://…#CODE) atau alamat server WSS untuk membuat lobi."},
+	"LOBBY_LOCAL_HELP": {"ru": "Для игры рядом без сервера переключитесь на «Локально (Wi-Fi)».", "en": "To play together without a server, switch to Local (Wi-Fi).", "ar": "للعب دون خادم اختر الشبكة المحلية (Wi-Fi).", "id": "Pilih Lokal (Wi-Fi) untuk bermain tanpa server."},
+	"LOBBY_CREATE": {"ru": "Создать лобби", "en": "Create lobby", "ar": "إنشاء غرفة", "id": "Buat lobi"},
+	"LOBBY_PC_HELP": {"ru": "Два окна на одном компьютере. Во втором окне выберите лобби слева.", "en": "Two windows on one computer. Select a lobby in the second window.", "ar": "افتح نافذتين على الجهاز نفسه واختر الغرفة في النافذة الثانية.", "id": "Dua jendela di satu komputer. Pilih lobi di jendela kedua."},
+	"LOBBY_WIFI_HELP": {"ru": "Создайте лобби или выберите комнату слева. Работает между телефонами и ПК в одной сети Wi-Fi / точке доступа.", "en": "Create a lobby or choose one on the left. Works between phones and PCs on the same Wi-Fi or hotspot.", "ar": "أنشئ غرفة أو اختر غرفة على اليسار. استخدم شبكة Wi-Fi أو نقطة اتصال مشتركة بين الأجهزة.", "id": "Buat atau pilih lobi di kiri. Ponsel dan PC harus memakai Wi-Fi atau hotspot yang sama."},
+	"LOBBY_ONLINE_HELP": {"ru": "Онлайн-сервер подключён. Создайте лобби, выберите открытую комнату слева или введите 4-буквенный код друга.", "en": "Online server ready. Create a lobby, pick an open room on the left, or enter a friend's 4-letter code.", "ar": "الخادم جاهز. أنشئ غرفة أو اختر غرفة على اليسار أو أدخل رمز صديقك من 4 أحرف.", "id": "Server siap. Buat lobi, pilih lobi terbuka di kiri, atau ketik kode 4 huruf dari teman."},
+	"LOBBY_PUBLIC": {"ru": "Доступ   /   Открытое", "en": "Access   /   Public", "ar": "الدخول   /   عام", "id": "Akses   /   Publik"},
+	"LOBBY_PRIVATE": {"ru": "Доступ   /   По коду", "en": "Access   /   By code", "ar": "الدخول   /   برمز", "id": "Akses   /   Dengan kode"},
+	"LOBBY_TEAM": {"ru": "ОТРЯД", "en": "SQUAD", "ar": "الفريق", "id": "TIM"},
+	"LOBBY_ROOMS": {"ru": "ОТКРЫТЫЕ ЛОББИ", "en": "OPEN LOBBIES", "ar": "الغرف المفتوحة", "id": "LOBI TERBUKA"},
+	"LOBBY_QUICK_HELP": {"ru": "Открытых лобби пока нет.\nНачните открытый матч сразу, игроки смогут зайти по ходу игры.", "en": "No open lobbies yet.\nStart a public match now, players can join mid-game.", "ar": "لا توجد غرف مفتوحة.\nابدأ مباراة عامة لينضم الآخرون أثناء اللعب.", "id": "Belum ada lobi terbuka.\nMulai sesi publik agar pemain lain bisa bergabung saat permainan berlangsung."},
+	"LOBBY_QUICK": {"ru": "Быстрый старт (открытый матч)", "en": "Quick Start (Public Match)", "ar": "بدء سريع (مباراة عامة)", "id": "Mulai cepat (publik)"},
+	"LOBBY_EMPTY": {"ru": "Открытых лобби пока нет", "en": "No open lobbies yet", "ar": "لا توجد غرف مفتوحة", "id": "Belum ada lobi terbuka"},
+	"LOBBY_NO_SERVER": {"ru": "Сервер не выбран", "en": "No server selected", "ar": "لم يتم اختيار خادم", "id": "Server belum dipilih"},
+	"LOBBY_CONNECTING": {"ru": "Подключение…", "en": "Connecting…", "ar": "جارٍ الاتصال…", "id": "Menghubungkan…"},
+	"LOBBY_STARTING": {"ru": "Запускаем сервер… Закройте панель для отмены.", "en": "Starting server… Close this panel to cancel.", "ar": "جارٍ تشغيل الخادم… أغلق اللوحة للإلغاء.", "id": "Menyalakan server… Tutup panel untuk membatalkan."},
+	"LOBBY_NOT_FOUND": {"ru": "Лобби не найдено. Проверьте код.", "en": "Lobby not found. Check the code.", "ar": "الغرفة غير موجودة. تحقق من الرمز.", "id": "Lobi tidak ditemukan. Periksa kode."},
+	"LOBBY_FULL": {"ru": "В лобби нет мест.", "en": "Lobby full.", "ar": "الغرفة ممتلئة.", "id": "Lobi penuh."},
+	"LOBBY_BAD_CODE": {"ru": "Введите код из 4 символов.", "en": "Enter a 4-character code.", "ar": "أدخل رمزًا من 4 محارف.", "id": "Masukkan kode 4 karakter."},
+	"LOBBY_NEED_INVITE": {"ru": "Вставьте полное приглашение с адресом и кодом.", "en": "Paste the full invite including the address and code.", "ar": "ألصق الدعوة كاملة مع العنوان والرمز.", "id": "Tempel undangan lengkap beserta alamat dan kode."},
+	"LOBBY_WIFI_ERROR": {"ru": "Подключитесь к общей сети Wi-Fi или включите точку доступа.", "en": "Connect to a shared Wi-Fi network or enable a hotspot.", "ar": "اتصل بشبكة Wi-Fi مشتركة أو فعّل نقطة الاتصال.", "id": "Hubungkan ke Wi-Fi yang sama atau aktifkan hotspot."},
+	"LOBBY_PORT_ERROR": {"ru": "Не удалось открыть локальный порт для лобби.", "en": "Could not open a local port for the lobby.", "ar": "تعذر فتح منفذ محلي للغرفة.", "id": "Port lokal untuk lobi tidak dapat dibuka."},
+	"LOBBY_TUNNEL_ERROR": {"ru": "Нет связи с Cloudflare. Проверьте интернет и установку cloudflared.", "en": "Check your connection and cloudflared installation.", "ar": "تحقق من الاتصال وتثبيت cloudflared.", "id": "Periksa koneksi dan instalasi cloudflared."},
+	"LOBBY_HELPER_ERROR": {"ru": "Для запуска сервера нужен Node.js и папка relay.", "en": "Hosting requires Node.js and the relay folder.", "ar": "تحتاج إلى Node.js ومجلد relay لتشغيل الخادم.", "id": "Host memerlukan Node.js dan folder relay."},
+	"LOBBY_UNAVAILABLE": {"ru": "Сервер недоступен. Проверьте адрес или запустите игру через Играть.command.", "en": "Server unavailable. Check the address or use the game launcher.", "ar": "الخادم غير متاح. تحقق من العنوان أو استخدم مشغّل اللعبة.", "id": "Server tidak tersedia. Periksa alamat atau gunakan peluncur gim."},
+	"LOBBY_DISCOVERY_ERROR": {"ru": "Автопоиск недоступен. Вставьте приглашение.", "en": "Discovery unavailable. Paste an invite.", "ar": "تعذر البحث التلقائي. ألصق دعوة.", "id": "Pencarian otomatis gagal. Tempel undangan."},
+	"LOBBY_SERVER": {"ru": "Сервер  ·  ", "en": "Server  ·  ", "ar": "الخادم  ·  ", "id": "Server  ·  "},
+	"LOBBY_WAIT": {"ru": "Запускаем сервер  ·  %d с из 100. Закройте панель для отмены.", "en": "Starting server  ·  %d of 100 s. Close this panel to cancel.", "ar": "تشغيل الخادم  ·  %d من 100 ث. أغلق اللوحة للإلغاء.", "id": "Menyalakan server  ·  %d dari 100 dtk. Tutup panel untuk membatalkan."},
+	"LOADING": {"ru": "ЗАГРУЗКА НИИ-07…", "en": "LOADING NII-07…", "ar": "جارٍ تحميل NII-07…", "id": "MEMUAT NII-07…"},
+	"RECORD": {"ru": "ПОБЕГОВ: %d · ЛУЧШЕЕ: %s", "en": "ESCAPES: %d · BEST: %s", "ar": "مرات النجاة %d · الأفضل %s", "id": "LOLOS %d · TERBAIK %s"},
+	"ESCAPES": {"ru": "ПОБЕГОВ: %d", "en": "ESCAPES: %d", "ar": "مرات النجاة %d", "id": "LOLOS %d"},
+	"MIC_ACCESS": {"ru": "Разрешите микрофон в настройках приложения", "en": "Allow microphone access in app settings", "ar": "اسمح باستخدام الميكروفون في إعدادات التطبيق", "id": "Izinkan mikrofon di pengaturan aplikasi"},
+	"MIC_CHECK": {"ru": "Нет сигнала. Проверьте доступ к микрофону", "en": "No signal. Check microphone access", "ar": "لا إشارة. تحقق من إذن الميكروفون", "id": "Tidak ada sinyal. Periksa izin mikrofon"},
+	"MIC_RETRY": {"ru": "Микрофон недоступен. Повторяем…", "en": "Mic unavailable. Retrying…", "ar": "الميكروفون غير متاح. نحاول مجددًا…", "id": "Mikrofon tidak tersedia. Mencoba lagi…"},
+	"MIC_DENIED": {"ru": "Нет доступа · настройки Android", "en": "Denied · check app permissions", "ar": "تحقق من أذونات التطبيق", "id": "Periksa izin aplikasi"},
+	"MIC_HOLD": {"ru": "По кнопке", "en": "PTT", "ar": "بالضغط", "id": "Tekan"},
+	"MIC_AUTOMATIC": {"ru": "Авто", "en": "Auto", "ar": "تلقائي", "id": "Otomatis"},
+	"MIC_NO_SIGNAL": {"ru": "Нет сигнала", "en": "No signal", "ar": "لا إشارة", "id": "Tanpa sinyal"},
+	"RETRYING": {"ru": "Повторяем…", "en": "Retrying…", "ar": "إعادة المحاولة…", "id": "Mencoba lagi…"},
+	"MIC_STARTING": {"ru": "Подключение…", "en": "Starting…", "ar": "جارٍ الاتصال…", "id": "Memulai…"},
+	"SECTOR_DEFAULT": {"ru": "НИИ-07 / КАРАНТИННЫЙ ЭТАЖ", "en": "NII-07 / QUARANTINE FLOOR", "ar": "طابق الحجر الصحي / NII-07", "id": "NII-07 / KARANTINA"},
+	"KEY_MOVE": {"ru": "Движение", "en": "Move", "ar": "تحرّك", "id": "Gerak"},
+	"KEY_SPRINT": {"ru": "Бег", "en": "Sprint", "ar": "ركض", "id": "Lari"},
+	"KEY_INTERACT": {"ru": "Действие", "en": "Interact", "ar": "تفاعل", "id": "Aksi"},
+	"KEY_LIGHT": {"ru": "Фонарь", "en": "Flashlight", "ar": "مصباح", "id": "Senter"},
+	"KEY_CELL": {"ru": "Смена батареи", "en": "Swap battery", "ar": "تغيير البطارية", "id": "Ganti baterai"},
+	"KEY_CROUCH": {"ru": "Присед", "en": "Crouch", "ar": "انحناء", "id": "Jongkok"},
+	"KEY_COOLING": {"ru": "Отключить охлаждение", "en": "Stop cooling", "ar": "إيقاف التبريد", "id": "Matikan kipas"},
+	"KEY_THROW": {"ru": "Бросить", "en": "Throw / drop", "ar": "رمي", "id": "Lempar"},
+	"KEY_USE": {"ru": "Применить", "en": "Use item", "ar": "استخدام", "id": "Gunakan"},
+	"KEY_DOSSIER": {"ru": "Досье", "en": "Dossier", "ar": "الملف", "id": "Berkas"},
+	"SECTOR_B_04": {"ru": "Б-04 / Палата пробуждения", "en": "B-04 / Awakening Ward", "ar": "جناح الإفاقة / B-04", "id": "B-04 / Ruang pemulihan"},
+	"SECTOR_B_05": {"ru": "Б-05 / Столовая персонала", "en": "B-05 / Staff Canteen", "ar": "مقصف الموظفين / B-05", "id": "B-05 / Kantin staf"},
+	"SECTOR_P_01": {"ru": "П-01 / Приёмный отсек", "en": "P-01 / South Triage", "ar": "الفرز الجنوبي / P-01", "id": "P-01 / Triase selatan"},
+	"SECTOR_S_04": {"ru": "С-04 / Склад химзащиты", "en": "S-04 / Hazmat Warehouse", "ar": "مخزن المواد الخطرة / S-04", "id": "S-04 / Gudang bahan berbahaya"},
+	"SECTOR_K_03": {"ru": "К-03 / Криоархив", "en": "K-03 / Cryo-Archive", "ar": "أرشيف التجميد / K-03", "id": "K-03 / Arsip kriogenik"},
+	"SECTOR_A_00": {"ru": "Ш-00 / Северный шлюз", "en": "A-00 / Evacuation Airlock", "ar": "بوابة الإخلاء / A-00", "id": "A-00 / Gerbang evakuasi"},
+	"SECTOR_E_380": {"ru": "Э-380 / Подстанция", "en": "E-380 / Power Substation", "ar": "محطة الكهرباء / E-380", "id": "E-380 / Gardu listrik"},
+	"SECTOR_X_01": {"ru": "Х-01 / Операционная", "en": "X-01 / Operating Theater", "ar": "غرفة العمليات / X-01", "id": "X-01 / Ruang operasi"},
+	"SECTOR_M_02": {"ru": "М-02 / Патологоанатомия", "en": "M-02 / Autopsy Morgue", "ar": "غرفة التشريح / M-02", "id": "M-02 / Ruang autopsi"},
+	"SECTOR_G_01": {"ru": "О-01 / Пост охраны", "en": "G-01 / Security Command", "ar": "مركز الأمن / G-01", "id": "G-01 / Pos keamanan"},
+	"SECTOR_D_02": {"ru": "Д-02 / Санпропускник", "en": "D-02 / Decontamination", "ar": "إزالة التلوث / D-02", "id": "D-02 / Dekontaminasi"},
+	"SECTOR_C_07": {"ru": "Ц-07 / Биолаборатория", "en": "C-07 / Bio-Containment Lab", "ar": "مختبر الاحتواء / C-07", "id": "C-07 / Lab biologi"},
+	"SECTOR_C_08": {"ru": "Ц-08 / Архив наблюдений", "en": "C-08 / Observation Archive", "ar": "أرشيف المراقبة / C-08", "id": "C-08 / Arsip pengamatan"},
+	"SECTOR_R_N": {"ru": "Г-С / Северная галерея", "en": "R-N / North Ring Gallery", "ar": "الممر الشمالي / R-N", "id": "R-N / Lorong utara"},
+	"SECTOR_R_S": {"ru": "Г-Ю / Южная галерея", "en": "R-S / South Ring Gallery", "ar": "الممر الجنوبي / R-S", "id": "R-S / Lorong selatan"},
+	"SECTOR_R_W": {"ru": "Г-З / Западная галерея", "en": "R-W / West Ring Gallery", "ar": "الممر الغربي / R-W", "id": "R-W / Lorong barat"},
+	"SECTOR_R_E": {"ru": "Г-В / Восточная галерея", "en": "R-E / East Ring Gallery", "ar": "الممر الشرقي / R-E", "id": "R-E / Lorong timur"},
 	"ROOM_CODE": {"ru": "Код лобби", "en": "Room code", "tr": "Oda kodu", "es": "Código", "pt": "Código"},
 	"CODE_COPIED": {"ru": "Код скопирован", "en": "Code copied", "tr": "Kod kopyalandı", "es": "Código copiado", "pt": "Código copiado"},
 	"COPY_ROOM_INVITE": {"ru": "Копировать приглашение", "en": "Copy invite", "tr": "Daveti kopyala", "es": "Copiar invitación", "pt": "Copiar convite"},
@@ -15,9 +98,9 @@ const STRINGS: Dictionary = {
 	"INVITE_FRIENDS": {"ru": "Пригласить друзей", "en": "Invite friends", "tr": "Arkadaşlarını davet et", "es": "Invitar amigos", "pt": "Convidar amigos"},
 	"BEGIN_MISSION": {"ru": "Начать вылазку", "en": "Start mission", "tr": "Göreve başla", "es": "Iniciar misión", "pt": "Iniciar missão"},
 	"HOLD_FOR_VOICE": {"ru": "Удерживайте, чтобы говорить", "en": "Hold to talk", "tr": "Konuşmak için basılı tut", "es": "Mantén pulsado para hablar", "pt": "Segure para falar"},
-	"TOUCH_FIELD_1": {"ru": "Идите левым стиком. Ведите пальцем справа, чтобы осмотреться.", "en": "Walk with the left stick. Drag on the right to look around.", "tr": "Sol çubukla yürü. Bakmak için sağda kaydır.", "es": "Muévete con la palanca izquierda. Desliza a la derecha para mirar.", "pt": "Ande com o controle esquerdo. Arraste à direita para olhar."},
+	"TOUCH_FIELD_1": {"ru": "Слева двигайтесь, справа осматривайтесь. Присядьте, чтобы идти тише.", "en": "Move on the left, look on the right. Crouch to walk quietly.", "tr": "Soldan yürü, sağdan bak. Sessizce yürümek için çömel.", "es": "Muévete a la izquierda y mira a la derecha. Agáchate para hacer menos ruido.", "pt": "Ande com o controle esquerdo e olhe com o direito. Agache-se para fazer menos barulho."},
 	"TOUCH_FIELD_2": {"ru": "Включите фонарь. Дважды коснитесь справа, чтобы обыскать ящик.", "en": "Turn on the flashlight. Double-tap on the right to search a drawer.", "tr": "Feneri aç. Çekmeceyi aramak için sağa iki kez dokun.", "es": "Enciende la linterna. Toca dos veces a la derecha para abrir el cajón.", "pt": "Ligue a lanterna. Toque duas vezes à direita para abrir a gaveta."},
-	"TOUCH_FIELD_3": {"ru": "Удерживайте вентилятор, чтобы затихнуть. Следите за нагревом.", "en": "Hold the fan button to go quiet. Watch your heat.", "tr": "Sessizlik için fan tuşunu basılı tut. Isıya dikkat et.", "es": "Mantén pulsado el ventilador para no hacer ruido. Vigila el calor.", "pt": "Segure o botão do ventilador para fazer silêncio. Cuidado com o calor."},
+	"TOUCH_FIELD_3": {"ru": "Зажмите кнопку вентилятора, чтобы затихнуть. Отпустите до перегрева.", "en": "Hold the fan button to go quiet. Watch your heat.", "tr": "Sessizlik için fan tuşunu basılı tut. Isıya dikkat et.", "es": "Mantén pulsado el ventilador para no hacer ruido. Vigila el calor.", "pt": "Segure o botão do ventilador para fazer silêncio. Cuidado com o calor."},
 	"TOUCH_FIELD_4": {"ru": "Нажмите «Досье». Снимите четыре блокировки северного шлюза.", "en": "Tap Dossier. Clear all four seals on the north airlock.", "tr": "Dosyaya dokun. Kuzey kapısındaki dört kilidi aç.", "es": "Toca el expediente. Quita los cuatro seguros de la esclusa norte.", "pt": "Toque no dossiê. Abra as quatro travas da eclusa norte."},
 	"BRIEFING_TIP": {"ru": "Пригласите друзей по коду или начните вылазку.", "en": "Invite friends by code or start the mission.", "tr": "Kodla arkadaşlarını davet et veya göreve başla.", "es": "Invita a tus amigos con el código o inicia la misión.", "pt": "Convide amigos com o código ou inicie a missão."},
 	"BRIEFING_WAIT": {"ru": "Ждём начала вылазки.", "en": "Waiting for the host to start.", "tr": "Ev sahibi bekleniyor.", "es": "Esperando al anfitrión.", "pt": "Aguardando o anfitrião."},
@@ -325,8 +408,8 @@ const STRINGS: Dictionary = {
 		"en": "Downed. Crawl to cover or wait for help (%ds)"
 	},
 	"STATUS_ALLY_DOWN": {
-		"ru": "%s ранен, метка на радаре.",
-		"en": "%s is down. Check radar."
+		"ru": "%s ранен. Нужна помощь!",
+		"en": "%s is down. Help them up!"
 	},
 	# --- ITEMS ---
 	"ITEM_crowbar": {
@@ -729,13 +812,17 @@ func toggle_language() -> void:
 
 
 func t(key: String) -> String:
-	if current_lang in LocExtra.TRANSLATIONS:
-		var extra: Dictionary = LocExtra.TRANSLATIONS[current_lang]
+	return translate_for(key, current_lang)
+
+
+func translate_for(key: String, lang: String) -> String:
+	if lang in LocExtra.TRANSLATIONS:
+		var extra: Dictionary = LocExtra.TRANSLATIONS[lang]
 		if extra.has(key):
 			return str(extra[key])
 	if STRINGS.has(key):
 		var entry: Dictionary = STRINGS[key]
-		if entry.has(current_lang):
-			return entry[current_lang]
+		if entry.has(lang):
+			return entry[lang]
 		return entry.get("en", key)
 	return key

@@ -152,7 +152,9 @@ static func detect_default_language() -> String:
 	var code := OS.get_locale_language().strip_edges().to_lower().left(2)
 	if code in ["ru", "kk", "be", "uk", "uz", "ky", "tg"]:
 		return "ru"
-	if code in ["tr", "es", "pt"]:
+	if code == "in": # Legacy Indonesian locale on Android.
+		return "id"
+	if code in Loc.SUPPORTED_LANGS:
 		return code
 	return "en"
 

@@ -50,11 +50,13 @@ func _sync_yandex_language() -> void:
 	if code.is_empty():
 		return
 	_lang_synced = true
+	if SaveState.language_confirmed:
+		return
 	var prefix := code.left(2)
 	var target := "en"
 	if prefix in CIS_LANGS:
 		target = "ru"
-	elif prefix in ["tr", "es", "pt"]:
+	elif prefix in Loc.SUPPORTED_LANGS:
 		target = prefix
 	if Loc != null and Loc.current_lang != target:
 		Loc.set_language(target)

@@ -134,9 +134,11 @@ func _host_flow() -> void:
 	NetRelay.send_game_event("stalker_caught_peer", {"target_id": _client_id})
 	ok = await _wait_for(func(): return _acks.has("downed"))
 	_assert(ok, "Host catch downed the friend (SOS crawl state)")
+	_assert(await _wait_for(func(): return _session.hud.rescue._targets.has(_session.remote_listeners.get(_client_id))), "Downed state from the guest activates the host rescue overlay")
 	NetRelay.send_game_event("revive_peer", {"target_id": _client_id, "heal": true})
 	ok = await _wait_for(func(): return _acks.has("revived"))
 	_assert(ok, "Host revive restored friend to standing health")
+	_assert(await _wait_for(func(): return _session.hud.rescue._targets.is_empty()), "Guest revive removes host SOS without a reconnect")
 
 	ok = await _wait_for(func(): return _session.planks_removed)
 	_assert(ok, "Friend's crowbar lock clear replicated to host")

@@ -42,3 +42,5 @@ python3 trailer/voice/eleven_mix.py
 bash trailer/voice/shoot.sh full dub
 python3 trailer/voice/eleven_preview.py
 ```
+
+Для английской версии задайте `DD_LANG=en` и `DD_FRAMES="/tmp/dd-en-$UID"` в окружении перед запуском тех же трёх команд. Дубли лежат в `output/ElevenLabs-EN/takes`. Переменная языка переключает локализацию игры в съёмочной копии, позывные, монтаж реплик, титры и папку экспорта. Профиль основной игры при этом не меняется.

@@ -626,6 +626,16 @@ func _test_voice_settings(session: GameSession) -> void:
 	touch.pressed = false
 	panel.mic.slider._gui_input(touch)
 	_assert(is_equal_approx(SaveState.mic_sensitivity, SaveState.MIC_SENSITIVITY_MAX), "Native touch drag reaches the microphone slider's maximum without mouse emulation")
+	var previous_language := Loc.current_lang
+	Loc.set_language("ar")
+	touch.pressed = true
+	panel.mic.slider._gui_input(touch)
+	_assert(panel.mic.slider.is_layout_rtl() and is_equal_approx(SaveState.mic_sensitivity, SaveState.MIC_SENSITIVITY_MAX), "Arabic mic slider reaches its maximum on the left")
+	panel.mic.slider._gui_input(drag)
+	touch.pressed = false
+	panel.mic.slider._gui_input(touch)
+	_assert(is_equal_approx(SaveState.mic_sensitivity, SaveState.MIC_SENSITIVITY_MIN), "Arabic mic slider drag follows the visible handle")
+	Loc.set_language(previous_language)
 	panel.mic.slider.value = 1.65
 	panel.team.slider.value = 0.0
 	_assert(AudioServer.is_bus_mute(voice_bus) and is_equal_approx(master, AudioServer.get_bus_volume_db(0)) and SaveState.mic_mode == SaveState.MIC_OFF, "Muting the team affects neither game sounds nor microphone mode")
@@ -1050,7 +1060,7 @@ func _run_all_tests() -> void:
 	_assert(session.hud.visible and session.hud._end_modal.visible and session.hud._end_last_victory, "Results appear after escape")
 	session._clear_finale()
 
-	# 8. Verify Co-op Skinned Hazmat Teammate, Radar Transponder & Friend Revive
+	# 8. Verify Co-op Skinned Hazmat Teammate, rescue silhouette & Friend Revive
 	NetRelay._handle_packet({"t": "peer_joined", "player_id": "ALLY-02", "callsign": "MAKS"})
 	NetRelay._handle_packet({
 		"t": "player_state",
@@ -1058,7 +1068,30 @@ func _run_all_tests() -> void:
 		"state": {"callsign": "MAKS", "pos": [-23.5, 0.08, 22.5], "yaw": 0.5, "downed": true, "flash": true}
 	})
 	await get_tree().process_frame
-	_assert(session.remote_listeners.has("ALLY-02") and (session.remote_listeners["ALLY-02"] as RemoteListener).is_downed, "Co-op RemoteListener Hazmat avatar spawned & tracks downed SOS state on radar")
+	_assert(session.remote_listeners.has("ALLY-02") and (session.remote_listeners["ALLY-02"] as RemoteListener).is_downed, "Co-op RemoteListener Hazmat avatar spawned & tracks downed SOS state")
+
+	var sos_peer: RemoteListener = session.remote_listeners["ALLY-02"]
+	var overlay := session.hud.rescue
+	session.hud.show_gameplay_hud()
+	overlay._process(0)
+	_assert(overlay._targets.has(sos_peer) and overlay._eye.far >= 85 and overlay._eye.cull_mask == RemoteListener.RESCUE_LAYER, "SOS has a dedicated camera covering the entire facility")
+	for suit in RemoteListener.ROBOT_MODELS.size():
+		sos_peer.apply_network_state({"downed":true, "suit":suit})
+		var meshes := sos_peer._avatar.find_children("*", "MeshInstance3D", true, false)
+		_assert(not meshes.is_empty() and meshes.all(func(m): return (m.layers & RemoteListener.RESCUE_LAYER) != 0 and (m.layers & 1) != 0), "Downed suit %d retains its world layer and adds the rescue outline" % suit)
+	sos_peer.apply_network_state({"dead":true, "downed":true})
+	overlay._process(0)
+	_assert(overlay._targets.is_empty() and overlay._mask.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Dead players never appear on the rescue overlay")
+	sos_peer.apply_network_state({"caged":true})
+	_assert(session._first_downed_ally_name().is_empty(), "Caged teammates are not marked down")
+	sos_peer.apply_network_state({"downed":true})
+	overlay._process(0)
+	session.hud.hide()
+	_assert(overlay._targets.is_empty() and not overlay._outline.visible, "Hiding the HUD stops the SOS camera")
+	session.hud.show()
+	sos_peer.apply_network_state({"downed":false, "wounds":1})
+	overlay._process(0)
+	_assert(overlay._targets.is_empty() and sos_peer._name_lbl.visible and sos_peer._avatar.find_children("*","MeshInstance3D",true,false).all(func(m): return not m.get_layer_mask_value(RemoteListener.RESCUE_LAYER_INDEX)), "Revive restores the name and clears all rescue meshes even if wounded")
 
 	session.phase = GameSession.Phase.PLAYING
 	session.player.is_downed = true
@@ -1142,7 +1175,11 @@ func _run_all_tests() -> void:
 	SaveState.tutorial_completed = false
 	session.hud.start_tutorial_if_needed(true)
 	_assert(session.hud.is_tutorial_active() and session.hud._tut_step == 1 and session.hud._tut_card.visible, "Field orientation tutorial starts cleanly at step 1/4")
+	var plates := session.hud._tut_sketch.PLATES
+	_assert(plates.size() == 5 and plates.all(func(plate): return plate.get_width() >= 800 and plate.get_width() > plate.get_height()*2), "Five wide illustrated manual plates are imported")
+	_assert(session.hud._tut_sketch.texture == plates[1], "Tutorial starts on quiet movement rather than onboarding")
 	session.hud.advance_tutorial_if_step(1)
+	_assert(session.hud._tut_sketch.texture == plates[2], "Tutorial step 2 shows the flashlight and open drawer")
 	_assert(session.hud._tut_step == 2, "Tutorial advances cleanly from step 1 to step 2")
 	session.hud.advance_tutorial_if_step(2)
 	_assert(session.hud._tut_step == 3, "Tutorial advances cleanly from step 2 to step 3")
@@ -1184,15 +1221,25 @@ func _run_all_tests() -> void:
 	_assert(can_drop and ui._btn_drop.visible and ui._btn_drop.disabled, "Drop keeps its place and disables when empty")
 	var uniform := true
 	var square_translucent := true
+	var artwork_clear := true
 	for key in [ui._btn_crouch, ui._btn_sprint, ui._btn_drop, ui._btn_fan, ui._btn_mic_hud, ui._btn_flashlight]:
 		uniform = uniform and key.size == Vector2(96,96)
 		var plate := key.get_theme_stylebox("normal") as StyleBoxFlat
-		square_translucent = square_translucent and key.modulate.a == .5 and plate.corner_radius_top_left == 0 and plate.corner_radius_bottom_right == 0
-	_assert(square_translucent, "All six action buttons have square corners and 50% opacity")
+		square_translucent = square_translucent and key.modulate.a * key.self_modulate.a == .5 and plate.corner_radius_top_left == 0 and plate.corner_radius_bottom_right == 0
+		var art := key.get_child(0) as TextureRect
+		artwork_clear = artwork_clear and art != null and art.texture != null and art.mouse_filter == Control.MOUSE_FILTER_IGNORE and key.modulate.a * art.modulate.a * art.self_modulate.a == .5
+		_assert(art != null and art.get_rect() == Rect2(Vector2.ZERO, key.size).grow(-12), "Centered action icon with equal insets: " + key.name)
+	_assert(square_translucent, "All six action plates have square corners and 50% opacity")
+	_assert(artwork_clear, "Action icons have 50% opacity and pass taps through")
+	_assert(ui._btn_dossier.icon == AssetLibrary.get_icon("ui_journal") and ui._btn_dossier.size.y == ui._btn_pause.size.y, "Dossier art fits the pause row")
 	_assert(uniform, "Touch keys have equal target sizes")
 	_assert(ui._btn_flashlight.position + Vector2(112,0) == ui._btn_mic_hud.position, "Flashlight sits left of the mic")
 	_assert(ui._btn_mic_hud.anchor_top == 0 and ui._btn_mic_hud.offset_right == -28 and ui._btn_flashlight.offset_top > ui._sector_lbl.offset_bottom, "Utility buttons sit below the room name in the top right")
-	_assert(ui._btn_drop.position + Vector2(112,112) == ui._btn_sprint.position and ui._btn_crouch.position + Vector2(112,-112) == ui._btn_fan.position, "Actions form a square")
+	_assert(ui._btn_sprint.position == ui._btn_drop.position + Vector2(0,112) and ui._btn_crouch.position == ui._btn_fan.position + Vector2(0,112), "Sprint sits under drop and crouch under cooling")
+	_assert(ui._btn_sprint.position + Vector2(112,0) == ui._btn_crouch.position, "Sprint is on the left and crouch on the right")
+	ui._set_touch_controls_visible(false)
+	ui._set_touch_controls_visible(true)
+	_assert(ui._btn_mic_hud.get_global_rect().size == ui._btn_crouch.get_global_rect().size and ui._btn_flashlight.get_global_rect().size == ui._btn_sprint.get_global_rect().size, "Top and bottom buttons stay the same size after touch controls return")
 	ui._set_touch_controls_visible(ui._is_touch_device)
 
 	var hud_texts: Array[String] = []
@@ -1724,7 +1771,31 @@ func _run_all_tests() -> void:
 
 	# 17. v4.7.0 multilingual (TR/ES/PT), result share & end-screen peak dB checks
 	var ad_cls = preload("res://scripts/autoload/android_device.gd")
-	for extra_lang in ["tr", "es", "pt"]:
+	var old_locale := TranslationServer.get_locale()
+	TranslationServer.set_locale("ar")
+	_assert(not session.hud._hud_root.is_layout_rtl() and not session.hud._safe_modal.is_layout_rtl(), "Arabic system locale preserves touch zones and keypad order")
+	TranslationServer.set_locale(old_locale)
+	for lang in Loc.SUPPORTED_LANGS:
+		var sos := Loc.translate_for("STATUS_ALLY_DOWN",lang).to_lower()
+		_assert(sos.contains("%s") and not sos.contains("radar") and not sos.contains("радар"), "Rescue alert names the player without referring to a map in "+lang)
+	for new_lang in ["ar", "id"]:
+		var missing := []
+		for k in Loc.STRINGS:
+			if not Loc.STRINGS[k].has(new_lang) and not Loc.LocExtra.TRANSLATIONS[new_lang].has(k):
+				missing.append(k)
+			var local := Loc.translate_for(k, new_lang)
+			var en := Loc.translate_for(k, "en")
+			if local.is_empty() or local.count("%s") != en.count("%s") or local.count("%d") != en.count("%d"):
+				missing.append(k)
+		_assert(missing.is_empty(), "Full translation and placeholders for %s %s" % [new_lang,missing])
+		Loc.set_language(new_lang)
+		_assert(session.hud._btn_lang.text == Loc.t("SET_LANG") and session.hud._btn_nav_settings.text == Loc.t("MENU_SETTINGS"), "Menu switches immediately to "+new_lang)
+		SaveState.save_profile()
+		Loc.set_language("en")
+		SaveState.load_profile()
+		_assert(Loc.current_lang == new_lang, "Language choice survives reloading: "+new_lang)
+	_assert(session.hud._font_sans.fallbacks[0].has_char("ع".unicode_at(0)), "Bundled Arabic glyphs available offline")
+	for extra_lang in ["tr", "es", "pt", "ar", "id"]:
 		Loc.set_language(extra_lang)
 		var missing_keys := 0
 		var extra_em := false

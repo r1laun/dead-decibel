@@ -20,9 +20,18 @@ var callsign: String = "SURVIVOR"
 var robot_skin: int = -1
 var is_crouching: bool = false
 var is_hiding: bool = false
-var is_downed: bool = false
+const RESCUE_LAYER_INDEX := 19
+const RESCUE_LAYER := 1 << (RESCUE_LAYER_INDEX - 1)
+
+var is_downed: bool = false:
+	set(value):
+		is_downed = value
+		_sync_rescue_layer()
 var is_caged: bool = false
-var is_dead: bool = false
+var is_dead: bool = false:
+	set(value):
+		is_dead = value
+		_sync_rescue_layer()
 var is_frozen: bool = false
 var wounds: int = 0
 var flashlight_on: bool = true
@@ -55,6 +64,20 @@ var _pose_time := 0.0
 var _foot_distance := 0.0
 var _ally_shape: CollisionShape3D
 
+var _rescue_active := false
+
+func needs_rescue() -> bool:
+	return is_downed and not is_dead
+
+func _sync_rescue_layer(force := false) -> void:
+	if _avatar == null or (not force and needs_rescue() == _rescue_active):
+		return
+	_rescue_active = needs_rescue()
+	for mesh: MeshInstance3D in _avatar.find_children("*", "MeshInstance3D", true, false):
+		mesh.set_layer_mask_value(RESCUE_LAYER_INDEX, _rescue_active)
+	if _name_lbl != null:
+		_name_lbl.visible = not _rescue_active
+
 func _ready() -> void:
 	_fan = SynthAudio.attach_fan(self)
 	if robot_skin < 0:
@@ -74,6 +97,7 @@ func _ready() -> void:
 		if oswald != null:
 			var fv := FontVariation.new()
 			fv.base_font = oswald
+			fv.fallbacks = [preload("res://assets/fonts/IBMPlexSansArabic-Medium.ttf")]
 			fv.variation_opentype = {"wght": 600}
 			_name_lbl.font = fv
 	_name_lbl.text = callsign
@@ -152,6 +176,7 @@ func _load_avatar_for_skin(skin_idx: int) -> void:
 	_avatar = AssetLibrary.instantiate_model(model_name)
 	_avatar.scale = Vector3.ONE
 	add_child(_avatar)
+	_sync_rescue_layer(true)
 	_anim = AssetLibrary.find_animation_player(_avatar)
 	if _anim != null:
 		_anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
@@ -270,7 +295,7 @@ func play_voice_packet(pcm8: PackedByteArray, _lvl: float = 0.5, lobby := false)
 
 
 func _process(delta: float) -> void:
-	visible = not is_hiding
+	visible = not is_hiding or needs_rescue()
 	var fan_on := DisplayServer.get_name() != "headless" and not (cooling_off or is_dead or is_downed or is_frozen)
 	if _fan.playing != fan_on:
 		_fan.playing = fan_on

@@ -29,3 +29,6 @@ node_modules/
 # Large rendered videos and social media edits
 *.mp4
 Эдиты/
+Видео контент/
+output/*.zip
+output/ElevenLabs-EN/

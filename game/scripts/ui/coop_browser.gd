@@ -66,10 +66,6 @@ var _gate_enter_btn: Button
 var _gate_suggested_name: String = ""
 
 
-func tx(ru: String, en: String) -> String:
-	return ru if Loc.current_lang == "ru" else en
-
-
 func stack(parent: Control, gap := 10) -> VBoxContainer:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", gap)
@@ -281,7 +277,7 @@ func _refresh_gate_texts() -> void:
 	_gate_title_lbl.text = Loc.t("COOP_NAME_GATE_TITLE")
 	_gate_sub_lbl.text = Loc.t("COOP_NAME_GATE_SUB")
 	_gate_input.placeholder_text = _gate_suggested_name
-	_gate_preview_lbl.text = tx("Имя по умолчанию: ", "Default name: ") + _gate_suggested_name
+	_gate_preview_lbl.text = Loc.t("LOBBY_NICK_DEFAULT") + _gate_suggested_name
 	_gate_reroll_btn.text = Loc.t("COOP_NAME_GATE_REROLL")
 	_gate_enter_btn.text = Loc.t("COOP_NAME_GATE_ENTER")
 
@@ -320,7 +316,7 @@ func open_browser() -> void:
 				_name_gate.visible = true
 			if _browser_view != null:
 				_browser_view.visible = false
-			heading.text = tx("Кооператив", "Co-op")
+			heading.text = Loc.t("LOBBY_TITLE")
 			return
 		if _name_gate != null:
 			_name_gate.visible = false
@@ -364,7 +360,7 @@ func cancel() -> void:
 
 func refresh_texts() -> void:
 	var joined := not NetRelay.room_code.is_empty()
-	heading.text = tx("Кооператив", "Co-op")
+	heading.text = Loc.t("LOBBY_TITLE")
 	_refresh_gate_texts()
 	if joined:
 		_name_gate.hide()
@@ -389,9 +385,9 @@ func refresh_texts() -> void:
 		return
 	grow_vertical = GROW_DIRECTION_END
 	hud._anchor_box(self,0,0,0,0,394,28,1248,692)
-	refresh.text = tx("Обновить", "Refresh")
+	refresh.text = Loc.t("LOBBY_REFRESH")
 	refresh.visible = true
-	var names := [tx("127.0.0.1", "127.0.0.1"), tx("Локально (Wi-Fi)", "Local (Wi-Fi)"), tx("Онлайн", "Online")]
+	var names := [Loc.t("LOBBY_LOOPBACK"), Loc.t("LOBBY_LOCAL"), Loc.t("LOBBY_ONLINE")]
 	for i in 3:
 		tabs[i].text = names[i]
 		tabs[i].disabled = false
@@ -406,7 +402,7 @@ func refresh_texts() -> void:
 		child.queue_free()
 	action_buttons.clear()
 	last_list = ""
-	nick = field(tx("ПОЗЫВНОЙ", "CALLSIGN"), 16)
+	nick = field(Loc.t("LOBBY_CALLSIGN"), 16)
 	nick.text = SaveState.callsign
 	nick.text_changed.connect(func(value: String):
 		var clean := value.strip_edges().left(16)
@@ -421,35 +417,35 @@ func refresh_texts() -> void:
 			nick.text = SaveState.callsign
 		SaveState.save_profile()
 	)
-	var prompt := tx("КОД ЛОББИ", "LOBBY CODE")
+	var prompt := Loc.t("LOBBY_CODE")
 	if mode == WIFI:
-		prompt = tx("ПРИГЛАШЕНИЕ", "INVITE")
+		prompt = Loc.t("LOBBY_INVITE")
 	elif mode == ONLINE:
-		prompt = tx("КОД ЛОББИ ИЛИ СЕРВЕР", "LOBBY CODE OR SERVER")
+		prompt = Loc.t("LOBBY_CODE_SERVER")
 	invite = field(prompt, 4 if mode == LOCAL else 512)
 	if mode == LOCAL:
 		invite.placeholder_text = "ABCD"
 	elif mode == ONLINE and target == DEFAULT_INTERNET_SERVER:
-		invite.placeholder_text = tx("ABCD или wss://…", "ABCD or wss://…")
+		invite.placeholder_text = Loc.t("LOBBY_EXAMPLE")
 	else:
-		invite.placeholder_text = tx("Вставьте приглашение", "Paste an invitation")
+		invite.placeholder_text = Loc.t("LOBBY_PASTE")
 	invite.text_submitted.connect(func(_s): enter())
-	action_buttons.append(button(controls, tx("Войти", "Join"), enter))
+	action_buttons.append(button(controls, Loc.t("LOBBY_JOIN"), enter))
 	if mobile and mode == ONLINE and target.is_empty():
-		var help := label(controls, tx("Вставьте приглашение ведущего (wss://…#КОД) или адрес WSS-сервера, чтобы создать комнату.", "Paste a host’s invite (wss://…#CODE) or a WSS server address to create a room."), GREEN)
+		var help := label(controls, Loc.t("LOBBY_PASTE_HELP"), GREEN)
 		help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		hint.text = tx("Для игры рядом без сервера переключитесь на «Локально (Wi-Fi)».", "To play together without a server, switch to Local (Wi-Fi).")
+		hint.text = Loc.t("LOBBY_LOCAL_HELP")
 		show_rooms([])
 		return
 	var privacy := button(controls, "", toggle_public)
 	privacy.name = "Privacy"
 	set_privacy()
 	action_buttons.append(privacy)
-	action_buttons.append(button(controls, tx("Создать лобби", "Create lobby"), create, true))
+	action_buttons.append(button(controls, Loc.t("LOBBY_CREATE"), create, true))
 	match mode:
-		LOCAL: hint.text = tx("Два окна на одном компьютере. Во втором окне выберите лобби слева.", "Two windows on one computer. Select a lobby in the second window.")
-		WIFI: hint.text = tx("Создайте лобби или выберите комнату слева. Работает между телефонами и ПК в одной сети Wi-Fi / точке доступа.", "Create a lobby or choose one on the left. Works between phones and PCs on the same Wi-Fi or hotspot.")
-		ONLINE: hint.text = tx("Онлайн-сервер подключён. Создайте лобби, выберите открытую комнату слева или введите 4-буквенный код друга.", "Online server ready. Create a lobby, pick an open room on the left, or enter a friend's 4-letter code.")
+		LOCAL: hint.text = Loc.t("LOBBY_PC_HELP")
+		WIFI: hint.text = Loc.t("LOBBY_WIFI_HELP")
+		ONLINE: hint.text = Loc.t("LOBBY_ONLINE_HELP")
 	show_rooms([])
 
 
@@ -460,7 +456,7 @@ func toggle_public() -> void:
 
 func set_privacy() -> void:
 	var b := controls.get_node("Privacy") as Button
-	b.text = tx("Доступ   /   Открытое", "Access   /   Public") if listed else tx("Доступ   /   По коду", "Access   /   By code")
+	b.text = Loc.t("LOBBY_PUBLIC") if listed else Loc.t("LOBBY_PRIVATE")
 	b.add_theme_color_override("font_color", GREEN if listed else AMBER)
 
 
@@ -612,18 +608,18 @@ func show_rooms(items: Array, team := false) -> void:
 	for child in rows.get_children().slice(3):
 		rows.remove_child(child)
 		child.queue_free()
-	count_label.text = (tx("ОТРЯД", "SQUAD") + "    %d / 4" if team else tx("ОТКРЫТЫЕ ЛОББИ", "OPEN LOBBIES") + "    %02d") % items.size()
+	count_label.text = (Loc.t("LOBBY_TEAM") + "    %d / 4" if team else Loc.t("LOBBY_ROOMS") + "    %02d") % items.size()
 	radar.visible = items.is_empty()
 	empty.visible = radar.visible
 	var can_quick_start := items.is_empty() and (not team) and mode == ONLINE and (not target.is_empty())
 	if can_quick_start:
-		empty.text = tx("Открытых лобби пока нет.\nНачните открытый матч сразу, игроки смогут зайти по ходу игры.", "No open lobbies yet.\nStart a public match now, players can join mid-game.")
-		_quick_start_btn.text = tx("Быстрый старт (открытый матч)", "Quick Start (Public Match)")
+		empty.text = Loc.t("LOBBY_QUICK_HELP")
+		_quick_start_btn.text = Loc.t("LOBBY_QUICK")
 	else:
-		empty.text = tx("Открытых лобби пока нет", "No open lobbies yet")
+		empty.text = Loc.t("LOBBY_EMPTY")
 	_quick_start_btn.visible = can_quick_start
 	if mode == ONLINE and target.is_empty():
-		empty.text = tx("Сервер не выбран", "No server selected")
+		empty.text = Loc.t("LOBBY_NO_SERVER")
 	for entry in items.slice(0, 100):
 		if not entry is Dictionary:
 			continue
@@ -759,7 +755,7 @@ func begin_action() -> void:
 	busy_until = Time.get_ticks_msec() + 15000
 	for b in action_buttons:
 		b.disabled = true
-	hint.text = tx("Подключение…", "Connecting…")
+	hint.text = Loc.t("LOBBY_CONNECTING")
 
 
 func create() -> void:
@@ -807,7 +803,7 @@ func create() -> void:
 		return
 	waiting = true
 	busy_until = Time.get_ticks_msec() + (100000 if mode == ONLINE else 6000)
-	hint.text = tx("Запускаем сервер… Закройте панель для отмены.", "Starting server… Close this panel to cancel.")
+	hint.text = Loc.t("LOBBY_STARTING")
 
 
 func check_host() -> void:
@@ -846,14 +842,14 @@ func failed(reason: String) -> void:
 	for b in action_buttons:
 		b.disabled = false
 	match reason:
-		"ROOM_NOT_FOUND": hint.text = tx("Лобби не найдено. Проверьте код.", "Lobby not found. Check the code.")
-		"ROOM_FULL": hint.text = tx("В лобби нет мест.", "Lobby full.")
-		"ADDRESS": hint.text = tx("Введите код из 4 символов.", "Enter a 4-character code.") if (mode == LOCAL or (mode == ONLINE and target == DEFAULT_INTERNET_SERVER)) else tx("Вставьте полное приглашение с адресом и кодом.", "Paste the full invite including the address and code.")
-		"wifi": hint.text = tx("Подключитесь к общей сети Wi-Fi или включите точку доступа.", "Connect to a shared Wi-Fi network or enable a hotspot.")
-		"port": hint.text = tx("Не удалось открыть локальный порт для лобби.", "Could not open a local port for the lobby.")
-		"cloudflared", "tunnel": hint.text = tx("Нет связи с Cloudflare. Проверьте интернет и установку cloudflared.", "Check your connection and cloudflared installation.")
-		"HELPER": hint.text = tx("Для запуска сервера нужен Node.js и папка relay.", "Hosting requires Node.js and the relay folder.")
-		_: hint.text = tx("Сервер недоступен. Проверьте адрес или запустите игру через Играть.command.", "Server unavailable. Check the address or use the game launcher.")
+		"ROOM_NOT_FOUND": hint.text = Loc.t("LOBBY_NOT_FOUND")
+		"ROOM_FULL": hint.text = Loc.t("LOBBY_FULL")
+		"ADDRESS": hint.text = Loc.t("LOBBY_BAD_CODE") if (mode == LOCAL or (mode == ONLINE and target == DEFAULT_INTERNET_SERVER)) else Loc.t("LOBBY_NEED_INVITE")
+		"wifi": hint.text = Loc.t("LOBBY_WIFI_ERROR")
+		"port": hint.text = Loc.t("LOBBY_PORT_ERROR")
+		"cloudflared", "tunnel": hint.text = Loc.t("LOBBY_TUNNEL_ERROR")
+		"HELPER": hint.text = Loc.t("LOBBY_HELPER_ERROR")
+		_: hint.text = Loc.t("LOBBY_UNAVAILABLE")
 
 
 func scan() -> void:
@@ -867,11 +863,11 @@ func scan() -> void:
 			if udp.bind(37877, "0.0.0.0") != OK:
 				udp = null
 				_set_android_multicast(false)
-				hint.text = tx("Автопоиск недоступен. Вставьте приглашение.", "Discovery unavailable. Paste an invite.")
+				hint.text = Loc.t("LOBBY_DISCOVERY_ERROR")
 	elif not target.is_empty():
 		NetRelay.session_url = target
 		if mode == ONLINE and not NetRelay.connected_to_relay:
-			hint.text = tx("Сервер  ·  ", "Server  ·  ") + target
+			hint.text = Loc.t("LOBBY_SERVER") + target
 		NetRelay.request_open_lobbies()
 
 
@@ -928,7 +924,7 @@ func _process(_delta: float) -> void:
 		if now >= next_check:
 			if mode == ONLINE:
 				var elapsed := 100 - ceili((busy_until - now) / 1000.0)
-				hint.text = tx("Запускаем сервер  ·  %d с из 100. Закройте панель для отмены.", "Starting server  ·  %d of 100 s. Close this panel to cancel.") % elapsed
+				hint.text = Loc.t("LOBBY_WAIT") % elapsed
 			next_check = now + 250
 			check_host()
 	elif not NetRelay.room_code.is_empty():
