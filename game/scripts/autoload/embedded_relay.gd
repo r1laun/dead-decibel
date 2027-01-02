@@ -341,7 +341,15 @@ func _handle_packet(client: Dictionary, msg: Dictionary) -> void:
 			var prev_code := str(client.get("room_code", ""))
 			if not prev_code.is_empty() and _rooms.has(prev_code):
 				_remove_member_permanently(_rooms[prev_code], pid)
-			var code := _generate_room_code()
+			var requested := str(msg.get("code", "")).strip_edges().to_upper()
+			var valid_req := requested.length() == 4 and not _rooms.has(requested)
+			if valid_req:
+				for ci in range(4):
+					var ch := requested.unicode_at(ci)
+					if not ((ch >= 65 and ch <= 90) or (ch >= 48 and ch <= 57)):
+						valid_req = false
+						break
+			var code := requested if valid_req else _generate_room_code()
 			var callsign := str(msg.get("callsign", "LISTENER")).left(16)
 			var room := {
 				"code": code,

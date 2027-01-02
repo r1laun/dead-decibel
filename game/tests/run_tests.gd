@@ -29,6 +29,11 @@ func _ready() -> void:
 
 
 func _entry() -> void:
+	var shot_dir_v8 := OS.get_environment("CAPTURE_V8_SHOTS_DIR")
+	if not shot_dir_v8.is_empty():
+		await _capture_v8_visual_qa_shots(shot_dir_v8)
+		get_tree().quit(0)
+		return
 	var shot_dir_rooms := OS.get_environment("CAPTURE_ROOMS_DIR")
 	if not shot_dir_rooms.is_empty():
 		await _capture_14_rooms_qa(shot_dir_rooms)
@@ -416,6 +421,114 @@ func _capture_v7_visual_qa_shots(shot_dir: String) -> void:
 	await _wait_frames(2)
 
 
+func _capture_v8_visual_qa_shots(shot_dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(shot_dir)
+	DisplayServer.window_set_size(Vector2i(1280, 720))
+	await _wait_frames(6)
+
+	Loc.set_language("ru")
+	SaveState.language_confirmed = true
+	SaveState.reduce_motion = false
+	SaveState.callsign = "R1LAUN"
+	SaveState.callsign_set = true
+	SaveState.robot_skin = 0
+	SaveState.save_profile()
+
+	var main_packed: PackedScene = load("res://scenes/main.tscn")
+	var session: GameSession = main_packed.instantiate() as GameSession
+	get_tree().root.add_child(session)
+	await _wait_frames(10)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	# 1. Main Menu (shifted right, no How to Play button)
+	await _settle_ui(0.45)
+	await _save_shot(shot_dir, "v8_01_main_menu.png")
+
+	# 2. Co-op Identity & Skin Gate with live 3D avatar on right
+	session.hud._switch_menu_card("coop")
+	for _i in range(36):
+		session._update_menu(0.05)
+		await get_tree().process_frame
+	await _settle_ui(0.35)
+	await _save_shot(shot_dir, "v8_02_coop_gate.png")
+
+	# 3. Co-op 3-button Hub (Quick Start red, Join, Create)
+	session.hud._card_coop.confirm_name_gate("R1LAUN")
+	for _i in range(36):
+		session._update_menu(0.05)
+		await get_tree().process_frame
+	await _settle_ui(0.35)
+	await _save_shot(shot_dir, "v8_03_coop_hub.png")
+
+	# 4. Co-op Join subview (list + private code)
+	session.hud._card_coop.set_subview("join")
+	session.hud._card_coop.show_rooms([
+		{"code": "AB12", "host": "STALKER", "count": 2},
+		{"code": "XY99", "host": "MAKS", "count": 1}
+	])
+	await _settle_ui(0.25)
+	await _save_shot(shot_dir, "v8_04_coop_join.png")
+
+	# 5. Co-op Create subview (Open without code plate, Closed with code plate)
+	session.hud._card_coop.set_subview("create")
+	session.hud._card_coop._set_listed(true)
+	await _settle_ui(0.20)
+	await _save_shot(shot_dir, "v8_05a_coop_create_open.png")
+	session.hud._card_coop._set_listed(false)
+	await _settle_ui(0.20)
+	await _save_shot(shot_dir, "v8_05_coop_create.png")
+
+	# 6. Gameplay Touch HUD (exact mockup + multi-line goal toast + chat feed + heat bar + flashlight battery + corpse)
+	SaveState.tutorial_completed = true
+	session.start_match(77707, SaveState.DIFF_PRACTICE)
+	session.hud.dismiss_tutorial()
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	session.hud._set_touch_controls_visible(true)
+	session.player.global_position = Vector3(-15.2, 0.08, 12.0)
+	session.player.rotation.y = 0.05
+	session.player.head.rotation.x = -0.05
+	session.player.battery_charge = 0.65
+	session.player.core_heat = 0.55
+	session.player.flashlight_on = true
+	session.player.add_item_to_inventory("crowbar")
+	session.player.add_item_to_inventory("medkit")
+	session.player.select_slot(0)
+	session.hud.show_toast(Loc.t("START_GOAL_TOAST"))
+	session.hud.add_chat_message("MAKS", "Ключ в офисе охраны!", false)
+	session.hud.add_chat_message("R1LAUN", "Иду к северному шлюзу", true)
+	session._spawn_dead_corpse(1, Vector3(-15.1, 0.0, 8.8), 0.4, "ALEX")
+	await _settle_ui(0.35)
+	await _save_shot(shot_dir, "v8_06_hud_gameplay.png")
+
+	# 6b. Gameplay Touch HUD with Chat composer OPEN
+	session.hud.toggle_chat_input(true)
+	session.hud._chat_input.text = "Встречаемся у шлюза!"
+	await _settle_ui(0.20)
+	await _save_shot(shot_dir, "v8_06b_hud_chat_open.png")
+	session.hud.toggle_chat_input(false)
+
+	# 7. Pause Menu Main (4 buttons + separate Invite Friend button below in Co-op)
+	NetRelay.room_code = "QWER"
+	session.hud.toggle_pause_modal(true)
+	await _settle_ui(0.25)
+	await _save_shot(shot_dir, "v8_07_pause_main.png")
+	NetRelay.room_code = ""
+
+	# 8. Pause Settings -> Mic tab (3 mode buttons + 0-200% sensitivity centered at 100%)
+	session.hud._set_pause_subview("settings")
+	session.hud._set_pause_settings_tab("mic")
+	await _settle_ui(0.25)
+	await _save_shot(shot_dir, "v8_08_pause_mic.png")
+
+	# 9. Pause How to Play (4-page manual)
+	session.hud._set_pause_subview("how")
+	await _settle_ui(0.25)
+	await _save_shot(shot_dir, "v8_09_pause_how.png")
+
+	session.queue_free()
+	await _wait_frames(2)
+
+
 func _test_listener_motion() -> void:
 	var actor := MonsterDirector.new()
 	add_child(actor)
@@ -531,7 +644,7 @@ func _test_microphone() -> void:
 	var speech := PackedFloat32Array()
 	speech.resize(1280)
 	for i in speech.size():
-		speech[i] = 0.03 * sin(TAU * 500.0 * i / 16000.0)
+		speech[i] = 0.12 * sin(TAU * 500.0 * i / 16000.0)
 	bus.set_context(bus.Context.TEST)
 	bus._consume_samples(speech, 16000)
 	_assert(bus.mic_available and bus.mic_level > 0.42 and packets.is_empty() and alerts.is_empty(), "Mic test shows first words without sending audio or attracting the monster")
@@ -547,7 +660,7 @@ func _test_microphone() -> void:
 	packets.clear()
 	var whisper := PackedFloat32Array()
 	whisper.resize(1280)
-	whisper.fill(0.0018)
+	whisper.fill(0.0072)
 	bus._consume_samples(whisper, 16000)
 	_assert(bus.mic_available and packets.is_empty() and bus.mic_level == 0.0, "A quiet input below the speech gate is still a working mic")
 	SaveState.mic_sensitivity = 2.0
@@ -570,7 +683,7 @@ func _test_microphone() -> void:
 		bus._reset_packet()
 		var tone := PackedFloat32Array()
 		tone.resize(int(rate * 0.24))
-		tone.fill(0.005)
+		tone.fill(0.020)
 		for offset in range(0, tone.size(), 997):
 			bus._consume_samples(tone.slice(offset, offset + 997), rate)
 		_assert(packets.size() == 3 and bus._net_chunk_buf.is_empty(), "Quiet voice at %d Hz survives fractional resampling across irregular polls" % rate)
@@ -605,6 +718,8 @@ func _test_voice_settings(session: GameSession) -> void:
 	var master := AudioServer.get_bus_volume_db(0)
 	NetRelay._handle_packet({"t": "peer_joined", "player_id": "TEST_A", "callsign": "Ada"})
 	hud.toggle_pause_modal(true)
+	hud._set_pause_subview("settings")
+	hud._set_pause_settings_tab("mic")
 	var panel := hud._pause_voice
 	NetRelay._handle_packet({"t": "peer_joined", "player_id": "TEST_B", "callsign": "Ben"})
 	NetRelay._handle_packet({"t": "peer_joined", "player_id": "TEST_C", "callsign": "Cam"})
@@ -708,9 +823,14 @@ func _test_facility(session: GameSession) -> void:
 	for pid in session._world_pickups.keys():
 		if session._world_pickups[pid].item_id == "crowbar":
 			var at: Vector3 = session._world_pickups[pid].node.global_position
-			session._take_pickup(pid,"LEAVER")
+			var leave_pos := Vector3(-14.5, 0.0, 4.2)
+			NetRelay._handle_packet({"t": "peer_joined", "player_id": "LEAVER", "callsign": "LEAVER"})
+			NetRelay._handle_packet({"t": "player_state", "player_id": "LEAVER", "state": {"callsign": "LEAVER", "pos": [leave_pos.x, leave_pos.y, leave_pos.z]}})
+			session._take_pickup(pid, "LEAVER")
 			session._on_peer_removed("LEAVER")
-			_assert(session._world_pickups.has(pid) and session._world_pickups[pid].node.global_position == at, "A disconnected carrier returns mission equipment")
+			var drop_pid := "drop_LEAVER_crowbar"
+			var dropped_ok := session._world_pickups.has(drop_pid) and Vector2(session._world_pickups[drop_pid].node.global_position.x - leave_pos.x, session._world_pickups[drop_pid].node.global_position.z - leave_pos.z).length() < 0.1
+			_assert(dropped_ok and at.distance_to(leave_pos) > 1.0, "A disconnected carrier drops critical equipment at their exact leave position (not original pickup spawn)")
 	session.player.add_item_to_inventory("screwdriver")
 	session._open_vent_hatch(session._vents.keys()[0],true,false)
 	_assert(session.player.get_equipped_item() == "screwdriver","Driver stays until the last vent")
@@ -985,7 +1105,7 @@ func _run_all_tests() -> void:
 		var speech := PackedFloat32Array()
 		speech.resize(1280)
 		for i in speech.size():
-			speech[i] = 0.03 * sin(TAU * 500.0 * i / 16000.0)
+			speech[i] = 0.12 * sin(TAU * 500.0 * i / 16000.0)
 		AcousticBus._consume_samples(speech, 16000)
 		_assert(session.monster_director.state == MonsterDirector.STATE_INVESTIGATE and session.monster_director._suspicion_anchor == origin, "Listener-07 investigates the actual location of microphone noise")
 		AcousticBus.set_listener_position(session.player.head.global_position)
@@ -1222,27 +1342,29 @@ func _run_all_tests() -> void:
 	session.hud.refresh_inventory_bar()
 	var ui := session.hud
 	_assert(can_drop and ui._btn_drop.visible and ui._btn_drop.disabled, "Drop keeps its place and disables when empty")
-	var uniform := true
+	var grid_uniform := true
 	var square_translucent := true
 	var artwork_clear := true
-	for key in [ui._btn_crouch, ui._btn_sprint, ui._btn_drop, ui._btn_fan, ui._btn_mic_hud, ui._btn_flashlight]:
-		uniform = uniform and key.size == Vector2(96,96)
+	for key in [ui._btn_crouch, ui._btn_sprint, ui._btn_drop, ui._btn_fan]:
+		grid_uniform = grid_uniform and key.size == ui.ACTION_SIZE
 		var plate := key.get_theme_stylebox("normal") as StyleBoxFlat
 		square_translucent = square_translucent and key.modulate.a * key.self_modulate.a == .5 and plate.corner_radius_top_left == 0 and plate.corner_radius_bottom_right == 0
 		var art := key.get_child(0) as TextureRect
 		artwork_clear = artwork_clear and art != null and art.texture != null and art.mouse_filter == Control.MOUSE_FILTER_IGNORE and key.modulate.a * art.modulate.a * art.self_modulate.a == .5
 		_assert(art != null and art.get_rect() == Rect2(Vector2.ZERO, key.size).grow(-12), "Centered action icon with equal insets: " + key.name)
-	_assert(square_translucent, "All six action plates have square corners and 50% opacity")
+	_assert(square_translucent, "All 2x2 action plates have square corners and 50% opacity")
 	_assert(artwork_clear, "Action icons have 50% opacity and pass taps through")
-	_assert(ui._btn_dossier.icon == AssetLibrary.get_icon("ui_journal") and ui._btn_dossier.size.y == ui._btn_pause.size.y, "Dossier art fits the pause row")
-	_assert(uniform, "Touch keys have equal target sizes")
-	_assert(ui._btn_flashlight.position + Vector2(112,0) == ui._btn_mic_hud.position, "Flashlight sits left of the mic")
-	_assert(ui._btn_mic_hud.anchor_top == 0 and ui._btn_mic_hud.offset_right == -28 and ui._btn_flashlight.offset_top > ui._sector_lbl.offset_bottom, "Utility buttons sit below the room name in the top right")
-	_assert(ui._btn_sprint.position == ui._btn_drop.position + Vector2(0,112) and ui._btn_crouch.position == ui._btn_fan.position + Vector2(0,112), "Sprint sits under drop and crouch under cooling")
-	_assert(ui._btn_sprint.position + Vector2(112,0) == ui._btn_crouch.position, "Sprint is on the left and crouch on the right")
+	_assert(ui._btn_dossier.size == Vector2(58, 58) and ui._btn_pause.size == Vector2(58, 58) and ui._btn_mic_hud.size == Vector2(58, 58) and ui._btn_chat.size == Vector2(58, 58), "Top-left 4 square HUD buttons (Pause, Journal, Mic, Chat) match 58x58 size")
+	_assert(ui._btn_chat.get_global_rect().position.x > ui._btn_mic_hud.get_global_rect().position.x, "Chat button sits directly to the right of the Mic button")
+	_assert(grid_uniform, "2x2 bottom-right action buttons have uniform target sizes")
+	_assert(ui._btn_flashlight.size == ui.FLASH_SIZE and ui._btn_flashlight.size.y > ui._btn_crouch.size.y * 1.8 and ui._btn_flashlight.get_global_rect().position.x > ui._btn_crouch.get_global_rect().position.x, "Tall vertical Flashlight button spans both rows on far bottom-right")
+	_assert(is_equal_approx(ui._sector_lbl.modulate.a, 0.50), "Top-right sector label displays at 50% opacity")
+	_assert(ui._heat_vert_ctrl != null and not ui._heat_vert_ctrl.visible, "Core Heat stays on original horizontal top-center bar (no left vertical bar)")
+	_assert(ui._btn_sprint.position == ui._btn_drop.position + Vector2(0, ui.ACTION_PITCH) and ui._btn_crouch.position == ui._btn_fan.position + Vector2(0, ui.ACTION_PITCH), "Sprint sits under drop and crouch under cooling")
+	_assert(ui._btn_sprint.position + Vector2(ui.ACTION_PITCH, 0) == ui._btn_crouch.position, "Sprint is on the left and crouch on the right")
 	ui._set_touch_controls_visible(false)
 	ui._set_touch_controls_visible(true)
-	_assert(ui._btn_mic_hud.get_global_rect().size == ui._btn_crouch.get_global_rect().size and ui._btn_flashlight.get_global_rect().size == ui._btn_sprint.get_global_rect().size, "Top and bottom buttons stay the same size after touch controls return")
+	_assert(ui._btn_flashlight.get_global_rect().size == ui.FLASH_SIZE and ui._btn_crouch.get_global_rect().size == ui.ACTION_SIZE, "Bottom-right buttons preserve exact sizes after touch controls return")
 	ui._set_touch_controls_visible(ui._is_touch_device)
 
 	var hud_texts: Array[String] = []
@@ -1665,13 +1787,21 @@ func _run_all_tests() -> void:
 	var funny_name := SaveState.generate_funny_callsign()
 	_assert(funny_name.contains(" ") and funny_name.length() <= 16, "Funny English default callsign has Adjective Noun format: " + funny_name)
 
-	# Co-op Name Gate test (blank submission assigns funny English default)
+	# Mandatory Co-op Identity & Skin Gate test (>= 3 chars required, NO random name fallback, persists & reappears on reopen)
 	SaveState.callsign = "SURVIVOR"
 	SaveState.callsign_set = false
+	session.hud._card_coop._gate_passed = false
 	session.hud._card_coop.open_browser()
-	_assert(session.hud._card_coop._name_gate.visible, "Co-op name gate prompts player before entering lobby browser when callsign unset")
-	var assigned_name: String = session.hud._card_coop.confirm_name_gate("")
-	_assert(assigned_name.contains(" ") and SaveState.callsign == assigned_name and SaveState.callsign_set and not session.hud._card_coop._name_gate.visible, "Blank name gate assigns funny English name and unlocks browser: " + assigned_name)
+	_assert(session.hud._card_coop._name_gate.visible and session.hud._card_coop._gate_enter_btn.disabled, "Co-op identity gate prompts player and blocks Start when callsign is empty")
+	_assert(session.hud._card_coop.confirm_name_gate("").is_empty() and session.hud._card_coop._name_gate.visible, "Empty callsign is rejected by mandatory Co-op identity gate")
+	_assert(session.hud._card_coop.confirm_name_gate("AB").is_empty() and session.hud._card_coop._name_gate.visible, "Callsign shorter than 3 characters is rejected")
+	session.hud._card_coop._step_gate_skin(1)
+	var assigned_name: String = session.hud._card_coop.confirm_name_gate("REX")
+	_assert(assigned_name == "REX" and SaveState.callsign == "REX" and SaveState.callsign_set and not session.hud._card_coop._name_gate.visible and session.hud._card_coop._browser_view.visible, "Valid >=3 char callsign unlocks streamlined 3-button Co-op hub")
+	session.hud._card_coop.close_browser()
+	session.hud._card_coop.open_browser()
+	_assert(session.hud._card_coop._name_gate.visible and session.hud._card_coop._gate_input.text == "REX" and not session.hud._card_coop._gate_enter_btn.disabled, "Reopening Co-op shows identity & skin gate pre-filled with saved callsign and enabled Start button")
+	session.hud._card_coop.confirm_name_gate("REX")
 
 	# First 3 interactions double-tap hint test
 	SaveState.double_tap_hints_done = 0
@@ -1742,17 +1872,28 @@ func _run_all_tests() -> void:
 	_assert(session.hud._btn_nav_quit != null and session.hud._btn_nav_quit.visible and session.hud._btn_nav_quit.text == "Выход", "Main menu displays RU Quit button (Выход)")
 	Loc.set_language("en")
 	_assert(session.hud._btn_nav_quit.text == "Quit", "Main menu displays EN Quit button (Quit)")
+	session.hud._card_coop.set_subview("hub")
+	_assert(session.hud._card_coop._hub_view.visible and session.hud._card_coop._quick_start_btn.visible and session.hud._card_coop._hub_join_btn.visible and session.hud._card_coop._hub_create_btn.visible, "Co-op Hub displays exact 3 clean buttons (Quick Start, Join Game, Create Lobby)")
+	session.hud._card_coop.set_subview("join")
 	session.hud._card_coop.last_list = "force_refresh"
 	session.hud._card_coop.show_rooms([])
-	_assert(session.hud._card_coop._quick_start_btn.visible, "Empty online co-op browser shows Quick Start (Public Match) CTA")
+	_assert(session.hud._card_coop._join_view.visible and session.hud._card_coop.radar.visible and session.hud._card_coop.invite.visible, "Co-op Join subview displays room list and private code input")
 	session.hud._card_coop.show_rooms([{"code": "ZXCV", "host": "TestHost", "count": 1}])
-	_assert(not session.hud._card_coop._quick_start_btn.visible, "Non-empty online co-op browser hides Quick Start button and preserves it for later empty refreshes")
+	_assert(not session.hud._card_coop.radar.visible and session.hud._card_coop.rows.get_child_count() == 3, "Co-op Join subview lists open rooms cleanly")
 	session.hud._card_coop.show_rooms([])
-	_assert(is_instance_valid(session.hud._card_coop._quick_start_btn) and session.hud._card_coop._quick_start_btn.visible, "Quick Start button survives room list refreshes via slice(3)")
+	_assert(session.hud._card_coop.radar.visible and session.hud._card_coop.rows.get_child_count() == 2, "Co-op Join subview cleans rows properly via slice(2)")
+	session.hud._card_coop.set_subview("create")
+	session.hud._card_coop._set_listed(true)
+	var code_hidden_when_open: bool = not session.hud._card_coop._create_code_plate.visible
+	session.hud._card_coop._set_listed(false)
+	var code_shown_when_closed: bool = session.hud._card_coop._create_code_plate.visible
+	var shown_code: String = session.hud._card_coop._create_code_val.text
+	_assert(session.hud._card_coop._create_view.visible and session.hud._card_coop._btn_access_open.visible and session.hud._card_coop._btn_access_closed.visible and code_hidden_when_open and code_shown_when_closed and shown_code.length() == 4 and shown_code == session.hud._card_coop._draft_room_code and session.hud._card_coop._create_go_btn.visible, "Co-op Create subview hides code plate for Open and shows live 4-char room code when Closed is selected (%s)" % shown_code)
+	_assert(not session.hud._card_coop._profile_btn.visible and not session.hud._card_coop.count_label.visible and session.hud._card_coop._join_title_lbl.text == Loc.t("COOP_JOIN_GAME"), "Co-op browser hides profile switch/Open Lobbies and shows Join Game title next to Back")
 
 	NetRelay.room_code = "QWER"
 	session.hud.toggle_pause_modal(true)
-	_assert(session.hud._btn_pause_invite.visible and session.hud._btn_pause_invite.text.contains("QWER"), "Pause menu shows mid-match co-op Invite button with live room code")
+	_assert(session.hud._btn_pause_invite.visible and session.hud._btn_pause_invite.text.contains("QWER") and not session.hud._pause_modal.is_ancestor_of(session.hud._btn_pause_invite), "Pause menu shows separate mid-match co-op Invite button below pause card with live room code")
 	session.hud.toggle_pause_modal(false)
 	NetRelay.room_code = ""
 	session.hud.toggle_pause_modal(true)
@@ -1913,6 +2054,54 @@ func _run_all_tests() -> void:
 			if not _reachable(session, body.global_position, "pickup_id", pid):
 				bad_starters.append("%d:%s@%s" % [test_seed, pid, str(body.global_position)])
 	_assert(bad_starters.is_empty(), "All starter tabletop supply surfaces across 4 seeds are reachable %s" % [bad_starters])
+
+	# 19. v5.0.0 UX Overhaul Regression Suite: Mic 0-200%, Stable Inventory, Chat, Pause 4 Buttons, Cutout Shift & Corpse on All Fours
+	_assert(AssetLibrary.get_icon("ui_chat") != null, "Custom uploaded chat icon (ui_chat.png) loads cleanly")
+	_assert(is_equal_approx(SaveState.MIC_SENSITIVITY_MIN, 0.0) and is_equal_approx(SaveState.MIC_SENSITIVITY_MAX, 2.0) and is_equal_approx(SaveState.MIC_SENSITIVITY_BASE_GAIN, 0.25), "Mic sensitivity range is 0-200% with 100% default equal to old 25% (0.25x gain)")
+	SaveState.mic_sensitivity = 1.0
+	_assert(is_equal_approx(SaveState.get_effective_mic_gain(), 0.25), "Default 100% mic sensitivity produces 0.25x effective gain")
+	_assert(session.hud._menu_nav.offset_left >= 84.0, "Main Menu title and buttons shifted right for front camera cutout safety")
+	_assert(not session.hud._btn_nav_how.visible, "How to Play button removed from Main Menu")
+
+	session.start_match(77707, SaveState.DIFF_PRACTICE)
+	await _wait_frames(3)
+	var slot0_y_before: float = session.hud._slot_btns[0].get_global_rect().position.y
+	session.hud.show_toast(Loc.t("START_GOAL_TOAST") + "\n" + Loc.t("START_GOAL_TOAST"))
+	await _wait_frames(3)
+	var slot0_y_after: float = session.hud._slot_btns[0].get_global_rect().position.y
+	_assert(is_equal_approx(slot0_y_before, slot0_y_after), "Multi-line goal toast never shifts 5-slot inventory bar downward (before=%.1f, after=%.1f)" % [slot0_y_before, slot0_y_after])
+
+	# Pause menu exact 4 buttons (Resume, Settings, How to Play, Main Menu; Restart hidden) + subviews
+	session.hud.toggle_pause_modal(true)
+	_assert(session.hud._btn_resume.visible and session.hud._btn_pause_settings.visible and session.hud._btn_pause_how.visible and session.hud._btn_to_menu.visible and not session.hud._btn_restart.visible, "Pause menu has exact 4 main buttons (Resume, Settings, How to Play, Main Menu) and hides Restart")
+	session.hud._set_pause_subview("settings")
+	_assert(session.hud._pause_settings_view.visible and session.hud._pause_gen_box.visible and session.hud._pause_slider_sens.visible and session.hud._pause_slider_vol.visible, "Pause Settings General tab shows camera sensitivity and master volume")
+	session.hud._set_pause_settings_tab("mic")
+	_assert(session.hud._pause_mic_box.visible and session.hud._pause_mic_mode_btns.size() == 3 and session.hud._pause_voice.is_visible_in_tree(), "Pause Settings Mic tab shows 3 mic mode buttons and voice sensitivity/team controls")
+	session.hud._set_pause_subview("how")
+	_assert(session.hud._pause_how_view.visible and session.hud._how_sketch.is_visible_in_tree(), "Pause How to Play subview displays 4-page illustrated manual")
+	session.hud.toggle_pause_modal(false)
+
+	# In-game chat send/receive + unread dot
+	session.hud.clear_chat()
+	session.hud.chat_message_submitted.emit("Found fuse in Lab")
+	_assert(session.hud._chat_entries.size() == 1, "Local chat submission adds message to live HUD feed")
+	session._on_remote_event("PEER-CHAT", "chat", {"callsign": "MAKS", "text": "Opening gate now"})
+	_assert(session.hud._chat_entries.size() == 2 and session.hud._chat_unread, "Incoming multiplayer chat message displays and lights unread indicator")
+	session.hud.toggle_chat_input(true)
+	_assert(session.hud._chat_panel.visible and not session.hud._chat_unread, "Opening chat input clears unread indicator")
+	session.hud.toggle_chat_input(false)
+
+	# Permanent dead player stays visible frozen on all fours + static corpse persists if dead peer disconnects
+	NetRelay._handle_packet({"t": "peer_joined", "player_id": "CORPSE-1", "callsign": "VIKTOR"})
+	NetRelay._handle_packet({"t": "player_state", "player_id": "CORPSE-1", "state": {"callsign": "VIKTOR", "pos": [-14.0, 0.0, 5.0], "hiding": true}})
+	var corpse_rl: RemoteListener = session.remote_listeners["CORPSE-1"]
+	session._on_remote_event("CORPSE-1", "player_died", {"callsign": "VIKTOR", "pos": [-14.0, 0.0, 5.0], "yaw": 1.2})
+	corpse_rl._process(0.1)
+	_assert(corpse_rl.is_dead and corpse_rl.visible and corpse_rl._ally_shape.disabled and corpse_rl._corpse_posed, "Permanently dead remote player stays visible, non-revivable, and frozen on all fours")
+	var dyn_before := session.dynamic_root.get_child_count()
+	session._on_peer_removed("CORPSE-1")
+	_assert(session.dynamic_root.get_child_count() == dyn_before + 1, "Disconnecting permanently dead teammate leaves static all-fours corpse model in the facility")
 
 	Loc.set_language("en")
 	SaveState.difficulty = SaveState.DIFF_NORMAL

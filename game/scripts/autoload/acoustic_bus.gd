@@ -309,9 +309,10 @@ func _consume_samples(samples: PackedFloat32Array, rate: int) -> void:
 			return
 		if _silent_time > (6.0 if mic_available else 2.0):
 			_set_state(MicState.SILENT)
-	# Diagnose the raw input above. Apply the same gain to speech detection,
+	# Diagnose the raw input above. Apply the same calibrated gain (100% = 0.25x) to speech detection,
 	# the meter, monster hearing and the samples sent to the other players.
-	var rms := raw_rms * SaveState.mic_sensitivity
+	var eff_gain := SaveState.get_effective_mic_gain()
+	var rms := raw_rms * eff_gain
 	# Learn quiet background only. Talking immediately after enabling the mic
 	# must not calibrate the player's voice away.
 	var threshold := maxf(0.0035, _noise_floor * 2.2)
@@ -371,7 +372,7 @@ func _encode_frames(samples: PackedFloat32Array, rate: int) -> void:
 		_packet_size = size
 	var output_rate := 16000 if size == WIDE_PACKET_SAMPLES else VOICE_SAMPLE_RATE
 	# Preserve fractional samples across polls (especially 44100 -> 8000).
-	var gain := 6.0 * SaveState.mic_sensitivity
+	var gain := 6.0 * SaveState.get_effective_mic_gain()
 	for s in samples:
 		_sample_sum += s
 		_sample_count += 1

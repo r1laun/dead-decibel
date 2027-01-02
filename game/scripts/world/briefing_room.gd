@@ -96,10 +96,14 @@ func _pose(rig: Skeleton3D, role: int) -> void:
 				_turn(rig,"UpperArm"+suffix,.13+shake,side*.20)
 				_turn(rig,"Forearm"+suffix,1.89+shake,side*.49)
 
-func _crew(speaking: Dictionary) -> void:
-	var ids := NetRelay.peers.keys()
-	ids.append(SaveState.player_id)
-	ids.sort()
+func _crew(speaking: Dictionary, preview_only := false, preview_name := "") -> void:
+	var ids: Array = []
+	if preview_only:
+		ids = [SaveState.player_id]
+	else:
+		ids = NetRelay.peers.keys()
+		ids.append(SaveState.player_id)
+		ids.sort()
 	for id in _actors.keys():
 		if not ids.has(id):
 			_actors[id].model.queue_free()
@@ -118,16 +122,18 @@ func _crew(speaking: Dictionary) -> void:
 		actor.model.position = POSITIONS[slot]
 		actor.model.rotation.y = BEARINGS[slot]
 		var tag := actor.tag as Label3D
-		var talking := AcousticBus.mic_level > .08 if mine else int(speaking.get(id,0)) > Time.get_ticks_msec()
-		tag.text = (SaveState.callsign if mine else str(state.get("callsign","..."))).left(16)
+		var talking := (not preview_only and AcousticBus.mic_level > .08) if mine else int(speaking.get(id,0)) > Time.get_ticks_msec()
+		var display_name := (preview_name if (preview_only and not preview_name.is_empty()) else SaveState.callsign) if mine else str(state.get("callsign","..."))
+		tag.text = display_name.left(16)
 		tag.font_size = clampi(390 / maxi(tag.text.length(),1),24,38)
 		tag.modulate = Color("86efab") if talking else (Color("ffb764") if mine else Color("ebe3d5"))
 		_pose(actor.rig, slot)
 
-func update_view(cam: Camera3D, dt: float, joined: bool, speaking: Dictionary, reduce_motion: bool) -> void:
-	if joined and not _furnished:
+func update_view(cam: Camera3D, dt: float, joined: bool, speaking: Dictionary, reduce_motion: bool, preview_only := false, preview_name := "") -> void:
+	var active := joined or preview_only
+	if active and not _furnished:
 		_furnish()
-	var target := 1.0 if joined else 0.0
+	var target := 1.0 if active else 0.0
 	if reduce_motion:
 		_slide = target
 		_velocity = 0.0
@@ -154,4 +160,6 @@ func update_view(cam: Camera3D, dt: float, joined: bool, speaking: Dictionary, r
 		if _broadcast_in <= .0:
 			_broadcast_in = .65
 			NetRelay.broadcast_local_player_state({"suit": SaveState.robot_skin,"callsign": SaveState.callsign})
-		_crew(speaking)
+		_crew(speaking, false, "")
+	elif preview_only:
+		_crew({}, true, preview_name)

@@ -31,10 +31,17 @@ var is_caged: bool = false
 var is_dead: bool = false:
 	set(value):
 		is_dead = value
+		if is_dead:
+			is_hiding = false
+		else:
+			_corpse_posed = false
+		if _ally_shape != null:
+			_ally_shape.disabled = is_dead
 		_sync_rescue_layer()
 var is_frozen: bool = false
 var wounds: int = 0
 var flashlight_on: bool = true
+var _corpse_posed: bool = false
 
 var _target_pos: Vector3 = Vector3.ZERO
 var _target_yaw: float = 0.0
@@ -121,6 +128,7 @@ func _ready() -> void:
 	cap.radius = 0.34
 	cap.height = 1.65
 	_ally_shape = cs
+	_ally_shape.disabled = is_dead
 	cs.shape = cap
 	cs.position = Vector3(0, 0.82, 0)
 	sb.add_child(cs)
@@ -164,6 +172,7 @@ func _load_avatar_for_skin(skin_idx: int) -> void:
 		_avatar.queue_free()
 		_avatar = null
 	_loaded_skin = idx
+	_corpse_posed = false
 	_walk_anim_name = ""
 	_idle_anim_name = ""
 	_crouch_idle_anim_name = ""
@@ -295,7 +304,7 @@ func play_voice_packet(pcm8: PackedByteArray, _lvl: float = 0.5, lobby := false)
 
 
 func _process(delta: float) -> void:
-	visible = not is_hiding or needs_rescue()
+	visible = (not is_hiding) or is_downed or is_dead
 	var fan_on := DisplayServer.get_name() != "headless" and not (cooling_off or is_dead or is_downed or is_frozen)
 	if _fan.playing != fan_on:
 		_fan.playing = fan_on
@@ -309,12 +318,14 @@ func _process(delta: float) -> void:
 		height = .84
 	(_ally_shape.shape as CapsuleShape3D).height = height
 	_ally_shape.position.y = height * .5
+	_ally_shape.disabled = is_dead
 	_voice_player.position.y = height - .14
 	_fan.position.y = height - .38
 	var move_dist := global_position.distance_to(_target_pos)
 	var smooth := 1.0 - exp(-delta * 12.0)
-	global_position = global_position.lerp(_target_pos, smooth)
-	rotation.y = lerp_angle(rotation.y, _target_yaw, smooth)
+	if not is_dead:
+		global_position = global_position.lerp(_target_pos, smooth)
+		rotation.y = lerp_angle(rotation.y, _target_yaw, smooth)
 	if not (cooling_off or is_hiding or is_dead or is_downed or is_frozen):
 		_foot_distance += move_dist * smooth
 		var stride := 1.45 if is_crouching else 1.70
@@ -366,9 +377,17 @@ func _process(delta: float) -> void:
 		_name_lbl.position.y = lerpf(_name_lbl.position.y, lbl_y, 1.0 - exp(-delta * 10.0))
 
 	if _anim != null:
-		var is_moving := move_dist > 0.06 and not is_dead
+		if is_dead:
+			if not _corpse_posed:
+				var pose_clip := _downed_anim_name if not _downed_anim_name.is_empty() else _idle_anim_name
+				if not pose_clip.is_empty():
+					_anim.play(pose_clip, 0.0)
+					_anim.seek(0.25, true)
+				_corpse_posed = true
+			return
+		var is_moving := move_dist > 0.06
 		var want := ""
-		if is_downed or is_dead:
+		if is_downed:
 			want = _downed_anim_name if not _downed_anim_name.is_empty() else _idle_anim_name
 		elif is_crouching:
 			if is_moving:

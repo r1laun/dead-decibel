@@ -16,7 +16,7 @@ const STRINGS: Dictionary = {
 	"LOBBY_LOOPBACK": {"ru": "127.0.0.1", "en": "127.0.0.1", "ar": "127.0.0.1", "id": "127.0.0.1"},
 	"LOBBY_LOCAL": {"ru": "Локально (Wi-Fi)", "en": "Local (Wi-Fi)", "ar": "محلي (Wi-Fi)", "id": "Lokal (Wi-Fi)"},
 	"LOBBY_ONLINE": {"ru": "Онлайн", "en": "Online", "ar": "عبر الإنترنت", "id": "Online"},
-	"LOBBY_CALLSIGN": {"ru": "ПОЗЫВНОЙ", "en": "CALLSIGN", "ar": "اسم اللاعب", "id": "NAMA"},
+	"LOBBY_CALLSIGN": {"ru": "ИМЯ", "en": "NAME", "ar": "الاسم", "id": "NAMA"},
 	"LOBBY_CODE": {"ru": "КОД ЛОББИ", "en": "LOBBY CODE", "ar": "رمز الغرفة", "id": "KODE LOBI"},
 	"LOBBY_INVITE": {"ru": "ПРИГЛАШЕНИЕ", "en": "INVITE", "ar": "الدعوة", "id": "UNDANGAN"},
 	"LOBBY_CODE_SERVER": {"ru": "КОД ЛОББИ ИЛИ СЕРВЕР", "en": "LOBBY CODE OR SERVER", "ar": "رمز الغرفة أو الخادم", "id": "KODE LOBI ATAU SERVER"},
@@ -74,6 +74,7 @@ const STRINGS: Dictionary = {
 	"KEY_THROW": {"ru": "Бросить", "en": "Throw / drop", "ar": "رمي", "id": "Lempar"},
 	"KEY_USE": {"ru": "Применить", "en": "Use item", "ar": "استخدام", "id": "Gunakan"},
 	"KEY_DOSSIER": {"ru": "Досье", "en": "Dossier", "ar": "الملف", "id": "Berkas"},
+	"KEY_CHAT": {"ru": "Чат", "en": "Chat", "ar": "دردشة", "id": "Obrolan"},
 	"SECTOR_B_04": {"ru": "Б-04 / Палата пробуждения", "en": "B-04 / Awakening Ward", "ar": "جناح الإفاقة / B-04", "id": "B-04 / Ruang pemulihan"},
 	"SECTOR_B_05": {"ru": "Б-05 / Столовая персонала", "en": "B-05 / Staff Canteen", "ar": "مقصف الموظفين / B-05", "id": "B-05 / Kantin staf"},
 	"SECTOR_P_01": {"ru": "П-01 / Приёмный отсек", "en": "P-01 / South Triage", "ar": "الفرز الجنوبي / P-01", "id": "P-01 / Triase selatan"},
@@ -179,8 +180,8 @@ const STRINGS: Dictionary = {
 		"en": "Co-op (up to 4 players)"
 	},
 	"COOP_NAME_LABEL": {
-		"ru": "Позывной:",
-		"en": "Callsign:"
+		"ru": "Имя:",
+		"en": "Name:"
 	},
 	"COOP_SERVER_LABEL": {
 		"ru": "Сервер (WebSocket):",
@@ -798,6 +799,66 @@ const STRINGS: Dictionary = {
 	"TOAST_RATE_OPENED": {
 		"ru": "Спасибо! Открываем Google Play",
 		"en": "Thanks! Opening Google Play"
+	},
+	"PAUSE_TAB_GENERAL": {
+		"ru": "Общие настройки",
+		"en": "General"
+	},
+	"PAUSE_TAB_MIC": {
+		"ru": "Настройки микрофона",
+		"en": "Microphone"
+	},
+	"CHAT_PLACEHOLDER": {
+		"ru": "Сообщение...",
+		"en": "Message..."
+	},
+	"COOP_CALLSIGN_PH": {
+		"ru": "Введите имя (мин. 3)",
+		"en": "Enter name (min. 3)"
+	},
+	"COOP_CALLSIGN_MIN": {
+		"ru": "Минимум 3 символа",
+		"en": "At least 3 characters"
+	},
+	"COOP_SKIN_LABEL": {
+		"ru": "Скин",
+		"en": "Skin"
+	},
+	"COOP_GATE_START": {
+		"ru": "Начать",
+		"en": "Start"
+	},
+	"COOP_QUICK_START": {
+		"ru": "Быстрый старт",
+		"en": "Quick Start"
+	},
+	"COOP_JOIN_GAME": {
+		"ru": "Присоединиться к игре",
+		"en": "Join Game"
+	},
+	"COOP_CREATE_LOBBY": {
+		"ru": "Создать лобби",
+		"en": "Create Lobby"
+	},
+	"COOP_PRIVATE_CODE": {
+		"ru": "Код лобби",
+		"en": "Lobby code"
+	},
+	"COOP_OPEN": {
+		"ru": "Открытое",
+		"en": "Open"
+	},
+	"COOP_CLOSED": {
+		"ru": "Закрытое",
+		"en": "Closed"
+	},
+	"COOP_CODE_AUTO": {
+		"ru": "АВТО (4 симв.)",
+		"en": "AUTO (4 chars)"
+	},
+	"COOP_CREATE_GAME": {
+		"ru": "Создать игру",
+		"en": "Create Game"
 	}
 }
 

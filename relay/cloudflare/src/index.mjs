@@ -331,7 +331,11 @@ export class DeadDecibelRelay extends DurableObject {
         if (att.roomCode) {
           this._removeMemberPermanently(att.roomCode, playerId);
         }
-        const code = this._generateRoomCode();
+        const requested = String(msg.code || "").trim().toUpperCase();
+        const code =
+          /^[A-Z0-9]{4}$/.test(requested) && !this._getRoom(requested)
+            ? requested
+            : this._generateRoomCode();
         const callsign = String(msg.callsign || "LISTENER").slice(0, 16);
         const isPublic = msg.public !== false ? 1 : 0;
         const biome = Number(msg.biome || 1);

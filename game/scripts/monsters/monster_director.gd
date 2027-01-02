@@ -1787,7 +1787,7 @@ func _auto_open_or_smash_doors(_delta: float = 0.0) -> void:
 				else:
 					d["target_angle"] = -1.52
 					d["angle"] = minf(float(d.get("angle", 0.0)), -0.55)
-					SynthAudio.play_3d("door_creak", dp + Vector3(0, 1.2, 0), -7.0, 0.85)
+					SynthAudio.play_3d("door_creak", dp + Vector3(0, 1.2, 0), -13.5, 0.85)
 					if _door_snarl_cooldown <= 0.0:
 						SynthAudio.play_3d("monster_snarl", stalker_node.global_position + Vector3(0, 1.8, 0), -1.0, randf_range(0.88, 1.05))
 						_door_snarl_cooldown = 1.6

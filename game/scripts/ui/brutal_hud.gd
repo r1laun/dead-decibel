@@ -10,6 +10,7 @@ signal restart_match_requested
 signal return_to_menu_requested
 signal safe_code_submitted(entered_code: String)
 signal spectate_next_requested
+signal chat_message_submitted(text: String)
 
 # НИИ-07 × FNAF 3 CRT Phosphor Terminal Design Tokens (DESIGN.md v5)
 const COL_INK := Color(0.022, 0.035, 0.020, 0.96)        # #060905 deep CRT olive-black
@@ -458,6 +459,28 @@ var _menu_voice: VoiceSettings
 var _pause_voice: VoiceSettings
 var _pause_voice_title: Label
 var _pause_mic_mode: Button
+var _pause_main_view: VBoxContainer
+var _pause_settings_view: VBoxContainer
+var _pause_how_view: VBoxContainer
+var _pause_settings_title: Label
+var _pause_how_title: Label
+var _btn_pause_settings: Button
+var _btn_pause_how: Button
+var _btn_pause_settings_back: Button
+var _btn_pause_how_back: Button
+var _pause_tab_general: Button
+var _pause_tab_mic: Button
+var _pause_gen_box: VBoxContainer
+var _pause_mic_box: VBoxContainer
+var _pause_lbl_sens: Label
+var _pause_val_sens: Label
+var _pause_slider_sens: HSlider
+var _pause_lbl_vol: Label
+var _pause_val_vol: Label
+var _pause_slider_vol: HSlider
+var _pause_mic_mode_btns: Array[Button] = []
+var _pause_subview: String = "main"
+var _pause_settings_tab: String = "general"
 var _btn_gyro: Button
 var _btn_haptics: Button
 var _btn_reduce_motion: Button
@@ -483,6 +506,18 @@ var _monster_window: Control
 # --- Diegetic In-Game HUD widgets ---
 var _btn_pause: Button
 var _btn_dossier: Button
+var _btn_chat: Button
+var _chat_unread: bool = false
+var _chat_panel: PanelContainer
+var _chat_input: LineEdit
+var _chat_send_btn: Button
+var _chat_close_btn: Button
+var _chat_feed_box: VBoxContainer
+var _chat_entries: Array[Dictionary] = []
+var _heat_vert_ctrl: Control
+var _last_drawn_heat: float = -1.0
+var _last_drawn_bat: float = -1.0
+var _last_drawn_flash_on: bool = false
 var _sector_lbl: Label
 var _sector_text: String = ""
 var _dossier_card: PanelContainer
@@ -555,10 +590,11 @@ var _touch_controls_visible: bool = false
 var _joy_base: Control
 var _joy_knob: Control
 var _joy_sprinting: bool = false
-const ACTION_SIZE := Vector2(96, 96)
+const ACTION_SIZE := Vector2(88, 88)
+const FLASH_SIZE := Vector2(78, 188)
 const HUD_BUTTON_OPACITY := 0.5
-const THUMB_ORIGIN := Vector2(-308, -282)
-const ACTION_PITCH := 112.0
+const THUMB_ORIGIN := Vector2(-298, -206)
+const ACTION_PITCH := 100.0
 var _btn_sprint: Button
 var _btn_fan: Button
 var _btn_flashlight: Button
@@ -1151,6 +1187,19 @@ func _build_all_ui() -> void:
 	cv.add_child(_curtain_sub)
 
 
+func _get_left_cutout_margin(base_px: float) -> float:
+	var extra := 0.0
+	if DisplayServer.get_name() != "headless":
+		var vp := get_viewport()
+		var win_sz := Vector2(DisplayServer.window_get_size())
+		var vp_sz := vp.get_visible_rect().size if vp != null else Vector2(1280.0, 720.0)
+		var sx := (vp_sz.x / win_sz.x) if win_sz.x > 1.0 else 1.0
+		for rect in DisplayServer.get_display_cutouts():
+			if rect.position.x <= win_sz.x * 0.25 and rect.size.x > 0.0:
+				extra = maxf(extra, (rect.position.x + rect.size.x) * sx + 14.0)
+	return maxf(base_px, extra)
+
+
 func _build_main_menu() -> void:
 	_menu_root = Control.new()
 	# The menu and crew panel must stay clear of the 3D actors on the right.
@@ -1159,11 +1208,13 @@ func _build_main_menu() -> void:
 	_menu_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_menu_root)
 
+	var menu_left := _get_left_cutout_margin(84.0)
+
 	# Soft gradient scrim on left side so right 2/3 showcase live 3D Listener-07 corridor cleanly
 	var grad := Gradient.new()
 	grad.set_color(0, Color(COL_INK.r, COL_INK.g, COL_INK.b, 0.94))
 	grad.set_color(1, Color(COL_INK.r, COL_INK.g, COL_INK.b, 0.0))
-	grad.add_point(0.62, Color(COL_INK.r, COL_INK.g, COL_INK.b, 0.80))
+	grad.add_point(0.64, Color(COL_INK.r, COL_INK.g, COL_INK.b, 0.80))
 	var grad_tex := GradientTexture2D.new()
 	grad_tex.gradient = grad
 	grad_tex.width = 256
@@ -1172,7 +1223,7 @@ func _build_main_menu() -> void:
 	grad_tex.fill_to = Vector2(1.0, 0.5)
 
 	var left_shade := TextureRect.new()
-	_anchor_box(left_shade, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 560.0, 0.0)
+	_anchor_box(left_shade, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, menu_left + 536.0, 0.0)
 	left_shade.texture = grad_tex
 	left_shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	left_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1192,7 +1243,7 @@ func _build_main_menu() -> void:
 	_monster_window = window
 
 	var left_col := VBoxContainer.new()
-	_anchor_box(left_col, 0.0, 0.0, 0.0, 1.0, 38.0, 32.0, 370.0, -20.0)
+	_anchor_box(left_col, 0.0, 0.0, 0.0, 1.0, menu_left, 32.0, menu_left + 332.0, -20.0)
 	left_col.add_theme_constant_override("separation", 8)
 	_menu_root.add_child(left_col)
 	_menu_nav = left_col
@@ -1223,43 +1274,37 @@ func _build_main_menu() -> void:
 	spacer.custom_minimum_size = Vector2(0, 16)
 	left_col.add_child(spacer)
 
+	var nav_buttons := VBoxContainer.new()
+	nav_buttons.add_theme_constant_override("separation", 12)
+	left_col.add_child(nav_buttons)
+
 	_btn_nav_solo = Button.new()
 	_btn_nav_solo.custom_minimum_size = Vector2(0, 64)
 	_btn_nav_solo.set_meta("nav_kind", "primary")
 	_style_nav_switch(_btn_nav_solo, false)
 	_btn_nav_solo.pressed.connect(func(): _switch_menu_card("" if _active_menu_tab == "solo" else "solo"))
-	left_col.add_child(_btn_nav_solo)
+	nav_buttons.add_child(_btn_nav_solo)
 
 	_btn_nav_coop = Button.new()
 	_btn_nav_coop.custom_minimum_size = Vector2(0, 64)
 	_btn_nav_coop.set_meta("nav_kind", "coop")
 	_style_nav_switch(_btn_nav_coop, false)
 	_btn_nav_coop.pressed.connect(func(): _switch_menu_card("" if _active_menu_tab == "coop" else "coop"))
-	left_col.add_child(_btn_nav_coop)
-
-	var nav_sep := ColorRect.new()
-	nav_sep.custom_minimum_size = Vector2(0, 1)
-	nav_sep.color = Color(0.75, 0.76, 0.64, 0.14)
-	left_col.add_child(nav_sep)
+	nav_buttons.add_child(_btn_nav_coop)
 
 	_btn_nav_settings = Button.new()
 	_btn_nav_settings.custom_minimum_size = Vector2(0, 64)
 	_btn_nav_settings.set_meta("nav_kind", "secondary")
 	_style_nav_switch(_btn_nav_settings, false)
 	_btn_nav_settings.pressed.connect(func(): _switch_menu_card("" if _active_menu_tab == "settings" else "settings"))
-	left_col.add_child(_btn_nav_settings)
+	nav_buttons.add_child(_btn_nav_settings)
 
 	_btn_nav_how = Button.new()
 	_btn_nav_how.custom_minimum_size = Vector2(0, 64)
 	_btn_nav_how.set_meta("nav_kind", "secondary")
 	_style_nav_switch(_btn_nav_how, false)
-	_btn_nav_how.pressed.connect(func(): _switch_menu_card("" if _active_menu_tab == "how" else "how"))
-	left_col.add_child(_btn_nav_how)
-
-	var quit_gap := Control.new()
-	quit_gap.custom_minimum_size = Vector2(0, 4)
-	quit_gap.visible = not OS.has_feature("web")
-	left_col.add_child(quit_gap)
+	_btn_nav_how.visible = false
+	nav_buttons.add_child(_btn_nav_how)
 
 	_btn_nav_quit = Button.new()
 	_btn_nav_quit.custom_minimum_size = Vector2(0, 64)
@@ -1267,13 +1312,14 @@ func _build_main_menu() -> void:
 	_style_nav_switch(_btn_nav_quit, false)
 	_btn_nav_quit.pressed.connect(_on_quit_pressed)
 	_btn_nav_quit.visible = not OS.has_feature("web")
-	left_col.add_child(_btn_nav_quit)
+	nav_buttons.add_child(_btn_nav_quit)
 
 	var drawer_style := _make_box(Color("0c110df5"), Color("624336"), 0, 22, 18, 1)
+	var drawer_left := menu_left + 356.0
 
-	# A) SOLO CLEARANCE DRAWER (kept within x = 402..850 so Listener-07 stays unobstructed on the right!)
+	# A) SOLO CLEARANCE DRAWER
 	_card_solo = PanelContainer.new()
-	_anchor_box(_card_solo, 0.0, 0.0, 0.0, 0.0, 402.0, 46.0, 958.0, 540.0)
+	_anchor_box(_card_solo, 0.0, 0.0, 0.0, 0.0, drawer_left, 46.0, drawer_left + 540.0, 540.0)
 	_card_solo.add_theme_stylebox_override("panel", drawer_style)
 	_attach_corner_ticks(_card_solo, Color("e06443"), 10.0, 1.0)
 	_card_solo.visible = false
@@ -1328,7 +1374,7 @@ func _build_main_menu() -> void:
 	sv.add_child(_btn_begin_solo)
 
 	_card_coop = CoopBrowser.new()
-	_anchor_box(_card_coop, 0, 0, 0, 0, 394, 48, 1230, 668)
+	_anchor_box(_card_coop, 0, 0, 0, 0, drawer_left, 48, 1244, 668)
 	_card_coop.visible = false
 	_menu_root.add_child(_card_coop)
 	_card_coop.setup(self)
@@ -1337,7 +1383,7 @@ func _build_main_menu() -> void:
 
 	# C) SETTINGS CONSOLE (Language Switch lives ONLY here)
 	_card_settings = PanelContainer.new()
-	_anchor_box(_card_settings, 0.0, 0.0, 0.0, 0.0, 402.0, 22.0, 1050.0, 698.0)
+	_anchor_box(_card_settings, 0.0, 0.0, 0.0, 0.0, drawer_left, 22.0, drawer_left + 648.0, 698.0)
 	_card_settings.add_theme_stylebox_override("panel", drawer_style)
 	_attach_corner_ticks(_card_settings, Color("e06443"), 10.0, 1.0)
 	_card_settings.visible = false
@@ -1478,114 +1524,10 @@ func _build_main_menu() -> void:
 	_btn_rate_game.pressed.connect(_on_rate_game_pressed)
 	stv.add_child(_btn_rate_game)
 
-	# D) STRUCTURED FIELD MANUAL (Mobile Touch + PC/Gamepad Controls + Survival Protocol)
+	# D) STRUCTURED FIELD MANUAL (moved into Pause menu; keep hidden placeholder in menu root)
 	_card_how = PanelContainer.new()
-	_anchor_box(_card_how, 0.0, 0.0, 0.0, 0.0, 402.0, 32.0, 1074.0, 688.0)
-	_card_how.add_theme_stylebox_override("panel", drawer_style)
-	_attach_corner_ticks(_card_how, COL_COLD, 10.0, 1.0)
 	_card_how.visible = false
 	_menu_root.add_child(_card_how)
-
-	var hv := VBoxContainer.new()
-	hv.add_theme_constant_override("separation", 10)
-	_card_how.add_child(hv)
-
-	_how_title_lbl = _make_drawer_header(hv, func(): _switch_menu_card(""))
-
-	_how_sketch = Sketch.new()
-	_how_sketch.custom_minimum_size.y = 154
-	hv.add_child(_how_sketch)
-	_how_body_lbl = Label.new()
-	_how_body_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_how_body_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_how_body_lbl.custom_minimum_size.y = 76
-	_how_body_lbl.add_theme_font_size_override("font_size", 22)
-	_how_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hv.add_child(_how_body_lbl)
-	var pages := HBoxContainer.new()
-	pages.alignment = BoxContainer.ALIGNMENT_CENTER
-	hv.add_child(pages)
-	for direction in [-1, 0, 1]:
-		if direction == 0:
-			_how_index = Label.new()
-			_how_index.custom_minimum_size.x = 140
-			_how_index.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			_how_index.add_theme_font_size_override("font_size", 22)
-			pages.add_child(_how_index)
-			continue
-		var flip := Button.new()
-		_style_button(flip)
-		_page_buttons.append(flip)
-		flip.add_theme_font_size_override("font_size", 24)
-		flip.custom_minimum_size = Vector2(176,56)
-		flip.pressed.connect(_turn_page.bind(direction))
-		pages.add_child(flip)
-	var how_scroll := ScrollContainer.new()
-	how_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	how_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	hv.add_child(how_scroll)
-	_manual_keys_grid = GridContainer.new()
-	_manual_keys_grid.columns = 2
-	_manual_keys_grid.add_theme_constant_override("h_separation", 14)
-	_manual_keys_grid.add_theme_constant_override("v_separation", 7)
-	how_scroll.add_child(_manual_keys_grid)
-	_manual_keys_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-
-	var key_specs := [
-		["WASD", "KEY_MOVE"],
-		["SHIFT", "KEY_SPRINT"],
-		["E / LMB", "KEY_INTERACT"],
-		["F", "KEY_LIGHT"],
-		["R", "KEY_CELL"],
-		["C", "KEY_CROUCH"],
-		["SPACE", "KEY_COOLING"],
-		["G / Q", "KEY_THROW"],
-		["RMB", "KEY_USE"],
-		["TAB", "KEY_DOSSIER"]
-	]
-	for ks in key_specs:
-		var row := HBoxContainer.new()
-		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_theme_constant_override("separation", 8)
-		_manual_keys_grid.add_child(row)
-
-		var cap_panel := PanelContainer.new()
-		cap_panel.custom_minimum_size = Vector2(82, 28)
-		cap_panel.add_theme_stylebox_override("panel", _make_box(COL_INK, COL_RULE_STRONG, 2, 6, 3, 1))
-		row.add_child(cap_panel)
-
-		var cap_lbl := Label.new()
-		cap_lbl.text = ks[0]
-		cap_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		cap_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		cap_lbl.add_theme_font_override("font", _font_mono_bold)
-		cap_lbl.add_theme_font_size_override("font_size", 16)
-		cap_lbl.add_theme_color_override("font_color", COL_SODIUM)
-		cap_panel.add_child(cap_lbl)
-
-		var desc_lbl := Label.new()
-		desc_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		desc_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		desc_lbl.add_theme_font_override("font", _font_sans)
-		desc_lbl.add_theme_font_size_override("font_size", 18)
-		desc_lbl.add_theme_color_override("font_color", COL_PAPER_DIM)
-		row.add_child(desc_lbl)
-
-		_manual_key_rows.append({"id": ks[1], "lbl": desc_lbl})
-
-
-	_btn_replay_tutorial = Button.new()
-	_btn_replay_tutorial.custom_minimum_size = Vector2(0, 48)
-	_style_button(_btn_replay_tutorial, false, not SaveState.tutorial_completed)
-	_btn_replay_tutorial.add_theme_font_size_override("font_size", 19)
-	_btn_replay_tutorial.pressed.connect(func():
-		SynthAudio.play_2d("ui_click", -5.0)
-		SaveState.tutorial_completed = false
-		SaveState.double_tap_hints_done = 0
-		SaveState.save_profile()
-		refresh_texts()
-	)
-	hv.add_child(_btn_replay_tutorial)
 
 	if not SaveState.language_confirmed:
 		_build_welcome()
@@ -1704,9 +1646,10 @@ func _build_gameplay_hud() -> void:
 	rescue.font = _font_sans_bold
 	_hud_root.add_child(rescue)
 
-	# 1. TOP-LEFT: Pause + Clean Centered Dossier Toggle + Identical-Width Field Dossier & Orientation Cards
+	# 1. TOP-LEFT: 4 square buttons (Pause, Journal, Mic w/ bottom-up sound fill, Chat)
+	var hud_left := _get_left_cutout_margin(34.0)
 	var tl_col := VBoxContainer.new()
-	_anchor_box(tl_col, 0.0, 0.0, 0.0, 0.0, 20.0, 14.0, 388.0, 460.0)
+	_anchor_box(tl_col, 0.0, 0.0, 0.0, 0.0, hud_left, 14.0, hud_left + 368.0, 460.0)
 	tl_col.add_theme_constant_override("separation", 10)
 	tl_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(tl_col)
@@ -1718,28 +1661,65 @@ func _build_gameplay_hud() -> void:
 
 	_btn_pause = Button.new()
 	_btn_pause.text = ""
-	_btn_pause.custom_minimum_size = Vector2(62, 58)
+	_btn_pause.custom_minimum_size = Vector2(58, 58)
 	_style_button(_btn_pause, false, false)
 	_btn_pause.draw.connect(func():
 		var c := _btn_pause.size * 0.5
 		var col := COL_SODIUM if _btn_pause.is_hovered() else COL_PAPER
-		for x in [-10, 4]:
+		for x in [-9, 3]:
 			_btn_pause.draw_rect(Rect2(c + Vector2(x, -12), Vector2(6, 24)), col)
 	)
 	_btn_pause.pressed.connect(func(): toggle_pause_modal(true))
 	tl_row.add_child(_btn_pause)
 
 	_btn_dossier = Button.new()
-	_btn_dossier.custom_minimum_size = Vector2(226, 58)
-	_btn_dossier.icon = AssetLibrary.get_icon("ui_journal")
-	_btn_dossier.add_theme_constant_override("icon_max_width", 32)
-	_btn_dossier.add_theme_constant_override("h_separation", 10)
-	_btn_dossier.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_btn_dossier.text = ""
+	_btn_dossier.custom_minimum_size = Vector2(58, 58)
 	_style_button(_btn_dossier, false, false)
-	_btn_dossier.add_theme_font_override("font", _font_mono_bold)
-	_btn_dossier.add_theme_font_size_override("font_size", 19)
+	var dos_ic := _add_action_icon(_btn_dossier, "ui_journal")
+	_anchor_box(dos_ic, 0, 0, 1, 1, 10, 10, -10, -10)
 	_btn_dossier.pressed.connect(_toggle_dossier_pinned)
 	tl_row.add_child(_btn_dossier)
+
+	_btn_mic_hud = Button.new()
+	_btn_mic_hud.custom_minimum_size = Vector2(58, 58)
+	_apply_touch_btn_highlight(_btn_mic_hud, false, COL_PHOSPHOR)
+	_btn_mic_hud.button_down.connect(func():
+		if SaveState != null and SaveState.mic_mode == SaveState.MIC_PTT:
+			AcousticBus.ptt_held = true
+	)
+	_btn_mic_hud.button_up.connect(func():
+		if SaveState != null and SaveState.mic_mode == SaveState.MIC_PTT:
+			AcousticBus.ptt_held = false
+	)
+	_btn_mic_hud.pressed.connect(func():
+		if SaveState == null:
+			return
+		if SaveState.mic_mode != SaveState.MIC_PTT:
+			SynthAudio.play_2d("ui_click", -7.0)
+			AcousticBus.toggle_quick_mic()
+	)
+	_btn_mic_hud.hidden.connect(_release_mic)
+	_btn_mic_hud.draw.connect(_draw_mic_meter)
+	tl_row.add_child(_btn_mic_hud)
+	_mic_hud_icon = _add_action_icon(_btn_mic_hud, "ui_mic_off")
+	_anchor_box(_mic_hud_icon, 0, 0, 1, 1, 9, 9, -9, -9)
+
+	_btn_chat = Button.new()
+	_btn_chat.text = ""
+	_btn_chat.custom_minimum_size = Vector2(58, 58)
+	_style_button(_btn_chat, false, false)
+	var chat_ic := _add_action_icon(_btn_chat, "ui_chat")
+	_anchor_box(chat_ic, 0, 0, 1, 1, 9, 9, -9, -9)
+	_btn_chat.draw.connect(func():
+		if _chat_unread:
+			_btn_chat.draw_circle(Vector2(_btn_chat.size.x - 10.0, 10.0), 5.0, COL_SIGNAL)
+	)
+	_btn_chat.pressed.connect(func():
+		SynthAudio.play_2d("ui_click", -7.0)
+		toggle_chat_input(not _chat_panel.visible)
+	)
+	tl_row.add_child(_btn_chat)
 
 	_dossier_card = PanelContainer.new()
 	_dossier_card.custom_minimum_size = Vector2(368, 0)
@@ -1881,9 +1861,10 @@ func _build_gameplay_hud() -> void:
 	)
 	tut_btns.add_child(_tut_next_btn)
 
-	# 2. TOP-CENTER: Pure Animated ASCII Block Noise Meter ONLY (+ core temperature underneath when active)
+	# 2. TOP-CENTER: Pure Animated ASCII Block Noise Meter + Core Heat Bar underneath when active
 	var top_bar_wrap := CenterContainer.new()
-	_anchor_box(top_bar_wrap, 0.5, 0.0, 0.5, 0.0, -184.0, 14.0, 184.0, 62.0)
+	_anchor_box(top_bar_wrap, 0.5, 0.0, 0.5, 0.0, -184.0, 14.0, 184.0, 74.0)
+	top_bar_wrap.grow_vertical = Control.GROW_DIRECTION_END
 	top_bar_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(top_bar_wrap)
 
@@ -1943,6 +1924,54 @@ func _build_gameplay_hud() -> void:
 	minimap = null
 	_ascii_cctv_stamp = null
 
+	# 1B. IN-GAME MULTIPLAYER CHAT COMPOSER + FEED (clean top-right below sector readout -> zero Dossier/keyboard overlap!)
+	var chat_wrap := VBoxContainer.new()
+	_anchor_box(chat_wrap, 1.0, 0.0, 1.0, 0.0, -390.0, 58.0, -22.0, 380.0)
+	chat_wrap.add_theme_constant_override("separation", 6)
+	chat_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(chat_wrap)
+
+	_chat_panel = PanelContainer.new()
+	_chat_panel.add_theme_stylebox_override("panel", _make_box(Color(COL_INK.r, COL_INK.g, COL_INK.b, 0.94), COL_SODIUM, 2, 8, 6, 1))
+	_chat_panel.visible = false
+	chat_wrap.add_child(_chat_panel)
+
+	var chat_hb := HBoxContainer.new()
+	chat_hb.add_theme_constant_override("separation", 6)
+	_chat_panel.add_child(chat_hb)
+
+	_chat_input = LineEdit.new()
+	_chat_input.max_length = 96
+	_chat_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_chat_input.custom_minimum_size.y = 40
+	_chat_input.add_theme_font_override("font", _font_sans)
+	_chat_input.add_theme_font_size_override("font_size", 17)
+	_chat_input.add_theme_color_override("font_color", COL_PAPER)
+	_chat_input.add_theme_color_override("font_placeholder_color", COL_PAPER_DIM)
+	_chat_input.add_theme_stylebox_override("normal", _make_box(COL_INK, COL_RULE_STRONG, 2, 10, 4, 1))
+	_chat_input.add_theme_stylebox_override("focus", _make_box(COL_INK, COL_SODIUM, 2, 10, 4, 1))
+	_chat_input.text_submitted.connect(_submit_chat_text)
+	chat_hb.add_child(_chat_input)
+
+	_chat_send_btn = Button.new()
+	_chat_send_btn.text = ">"
+	_chat_send_btn.custom_minimum_size = Vector2(46, 40)
+	_style_button(_chat_send_btn, true, false)
+	_chat_send_btn.pressed.connect(func(): _submit_chat_text(_chat_input.text))
+	chat_hb.add_child(_chat_send_btn)
+
+	_chat_close_btn = Button.new()
+	_chat_close_btn.text = "X"
+	_chat_close_btn.custom_minimum_size = Vector2(40, 40)
+	_style_button(_chat_close_btn, false, false)
+	_chat_close_btn.pressed.connect(func(): toggle_chat_input(false))
+	chat_hb.add_child(_chat_close_btn)
+
+	_chat_feed_box = VBoxContainer.new()
+	_chat_feed_box.add_theme_constant_override("separation", 4)
+	_chat_feed_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chat_wrap.add_child(_chat_feed_box)
+
 	_sector_lbl = Label.new()
 	_anchor_box(_sector_lbl, 1.0, 0.0, 1.0, 0.0, -440.0, 22.0, -22.0, 50.0)
 	_sector_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -1952,6 +1981,7 @@ func _build_gameplay_hud() -> void:
 	_sector_lbl.add_theme_font_override("font", _font_mono_bold)
 	_sector_lbl.add_theme_font_size_override("font_size", 17)
 	_sector_lbl.add_theme_color_override("font_color", COL_SODIUM)
+	_sector_lbl.modulate.a = 0.50
 	_hud_root.add_child(_sector_lbl)
 
 	# 4. CENTER RETICLE & CLEAN CONTEXTUAL INTERACTION PROMPT (Tappable on Mobile, NO [E] Keycap)
@@ -2032,22 +2062,23 @@ func _build_gameplay_hud() -> void:
 	_prompt_dt_hint_lbl.visible = false
 	pvb.add_child(_prompt_dt_hint_lbl)
 
-	# 5. BOTTOM-CENTER: Toast + Equipped Readout + 5x 68px Tactical ASCII Inventory Slots (NO PC Hint Strip)
-	var inv_anchor := VBoxContainer.new()
-	_anchor_box(inv_anchor, 0.5, 1.0, 0.5, 1.0, -304.0, -186.0, 304.0, -14.0)
-	inv_anchor.alignment = BoxContainer.ALIGNMENT_END
-	inv_anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	inv_anchor.add_theme_constant_override("separation", 6)
-	_hud_root.add_child(inv_anchor)
+	# 5. BOTTOM-CENTER: Independent Fixed 5-Slot Inventory + Decoupled Equipped Label + Upward-Growing Toast
+	# Decoupling _toast_plate from slots_hb guarantees multi-line goal toasts NEVER push inventory slots down!
+	var toast_wrap := CenterContainer.new()
+	_anchor_box(toast_wrap, 0.5, 1.0, 0.5, 1.0, -320.0, -196.0, 320.0, -126.0)
+	toast_wrap.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	toast_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(toast_wrap)
 
 	_toast_plate = PanelContainer.new()
-	_toast_plate.size_flags_horizontal = Control.SIZE_FILL
+	_toast_plate.custom_minimum_size = Vector2(280, 0)
 	_toast_plate.add_theme_stylebox_override("panel", _make_box(COL_INK, Color(COL_SODIUM, 0.65), 0, 14, 5, 1))
 	_toast_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast_plate.visible = false
-	inv_anchor.add_child(_toast_plate)
+	toast_wrap.add_child(_toast_plate)
 
 	_toast_lbl = Label.new()
+	_toast_lbl.custom_minimum_size = Vector2(260, 0)
 	_toast_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast_lbl.add_theme_font_override("font", _font_mono_bold)
@@ -2056,16 +2087,21 @@ func _build_gameplay_hud() -> void:
 	_toast_plate.add_child(_toast_lbl)
 
 	_held_item_lbl = Label.new()
+	_anchor_box(_held_item_lbl, 0.5, 1.0, 0.5, 1.0, -240.0, -120.0, 240.0, -96.0)
 	_held_item_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_held_item_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_held_item_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_held_item_lbl.add_theme_font_override("font", _font_mono_bold)
 	_held_item_lbl.add_theme_font_size_override("font_size", 18)
 	_held_item_lbl.add_theme_color_override("font_color", COL_PAPER)
-	inv_anchor.add_child(_held_item_lbl)
+	_hud_root.add_child(_held_item_lbl)
 
 	var slots_hb := HBoxContainer.new()
+	_anchor_box(slots_hb, 0.5, 1.0, 0.5, 1.0, -230.0, -94.0, 230.0, -14.0)
 	slots_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	slots_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	slots_hb.add_theme_constant_override("separation", 10)
-	inv_anchor.add_child(slots_hb)
+	_hud_root.add_child(slots_hb)
 
 	for s_idx in range(ListenerPlayer.MAX_SLOTS):
 		var sb := Button.new()
@@ -2102,10 +2138,11 @@ func _build_gameplay_hud() -> void:
 		_slot_nums.append(num)
 
 	# 6. MOBILE TOUCH CONTROLS:
-	#    - Left Floating Virtual Joystick (smooth walking ONLY; Sprint is now a dedicated button!)
-	#    - Double-Tap Right Side to Interact (first 3 interactions show explicit double-tap hint)
-	#    - Right thumb controls: Sprint (primary), Crouch, Stop Cooling, Flashlight, Drop
-	#    - Top-Right Always-Accessible Live Microphone Toggle (Touch + Desktop)
+	_heat_vert_ctrl = Control.new()
+	_heat_vert_ctrl.visible = false
+	_heat_vert_ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_heat_vert_ctrl)
+
 	_joy_base = Control.new()
 	_anchor_box(_joy_base, 0.0, 1.0, 0.0, 1.0, JOY_OFFSET_LEFT, JOY_OFFSET_BOTTOM - JOY_SIZE, JOY_OFFSET_LEFT + JOY_SIZE, JOY_OFFSET_BOTTOM)
 	_joy_base.custom_minimum_size = Vector2(JOY_SIZE, JOY_SIZE)
@@ -2121,7 +2158,23 @@ func _build_gameplay_hud() -> void:
 	_joy_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_joy_base.add_child(_joy_knob)
 
-	# Two fixed columns with a separate utility row
+	# Bottom-right 2x2 action grid + tall vertical Flashlight battery bar on the far right
+	_btn_drop = _make_icon_action_btn("ui_drop", 0, 0)
+	_btn_drop.pressed.connect(func():
+		if player != null:
+			player.drop_or_throw_equipped()
+	)
+
+	_btn_fan = _make_icon_action_btn("ui_breath", 1, 0)
+	_btn_fan.button_down.connect(func():
+		if player != null:
+			player.touch_cooling_off = true
+	)
+	_btn_fan.button_up.connect(func():
+		if player != null:
+			player.touch_cooling_off = false
+	)
+
 	_btn_sprint = _make_icon_action_btn("ui_run", 0, 1)
 	_btn_sprint.pressed.connect(func():
 		if player != null:
@@ -2135,52 +2188,18 @@ func _build_gameplay_hud() -> void:
 			player.toggle_crouch()
 	)
 
-	_btn_fan = _make_icon_action_btn("ui_breath", 1, 0)
-	_btn_fan.button_down.connect(func():
-		if player != null:
-			player.touch_cooling_off = true
-	)
-	_btn_fan.button_up.connect(func():
-		if player != null:
-			player.touch_cooling_off = false
-	)
-
-	_btn_flashlight = _make_icon_action_btn("ui_flashlight", 0, -1)
+	_btn_flashlight = Button.new()
+	_anchor_box(_btn_flashlight, 1.0, 1.0, 1.0, 1.0, -20.0 - FLASH_SIZE.x, -18.0 - FLASH_SIZE.y, -20.0, -18.0)
+	_btn_flashlight.custom_minimum_size = FLASH_SIZE
+	_apply_touch_btn_highlight(_btn_flashlight, false, COL_SODIUM)
+	_btn_flashlight.draw.connect(_draw_flashlight_battery)
 	_btn_flashlight.pressed.connect(func():
 		if player != null:
 			player.toggle_flashlight()
 	)
-
-	_btn_drop = _make_icon_action_btn("ui_drop", 0, 0)
-	_btn_drop.pressed.connect(func():
-		if player != null:
-			player.drop_or_throw_equipped()
-	)
-
-	# Touch pairs the flashlight and radio below the room name. Desktop keeps a standalone mic.
-	_btn_mic_hud = Button.new()
-	_position_action(_btn_mic_hud, 1, -1)
-	_apply_touch_btn_highlight(_btn_mic_hud, false, COL_PHOSPHOR)
-	_btn_mic_hud.button_down.connect(func():
-		if SaveState != null and SaveState.mic_mode == SaveState.MIC_PTT:
-			AcousticBus.ptt_held = true
-	)
-	_btn_mic_hud.button_up.connect(func():
-		if SaveState != null and SaveState.mic_mode == SaveState.MIC_PTT:
-			AcousticBus.ptt_held = false
-	)
-	_btn_mic_hud.pressed.connect(func():
-		if SaveState == null:
-			return
-		if SaveState.mic_mode != SaveState.MIC_PTT:
-			SynthAudio.play_2d("ui_click", -7.0)
-			AcousticBus.toggle_quick_mic()
-	)
-	_btn_mic_hud.hidden.connect(_release_mic)
-	_btn_mic_hud.draw.connect(_draw_mic_meter)
-	_hud_root.add_child(_btn_mic_hud)
-
-	_mic_hud_icon = _add_action_icon(_btn_mic_hud, "ui_mic_off")
+	_hud_root.add_child(_btn_flashlight)
+	var flash_ic := _add_action_icon(_btn_flashlight, "ui_flashlight")
+	_anchor_box(flash_ic, 0.5, 0.5, 0.5, 0.5, -28.0, -28.0, 28.0, 28.0)
 
 	# Keep legacy _btn_ptt hidden so mic is unified in _btn_mic_hud
 	_btn_ptt = Button.new()
@@ -2225,10 +2244,188 @@ func _build_gameplay_hud() -> void:
 	)
 	_hud_root.add_child(_tap_ripple_ctrl)
 
-	for key in [_btn_pause, _btn_dossier, _btn_spectate_next] + _slot_btns:
+	for key in [_btn_pause, _btn_dossier, _btn_chat, _btn_spectate_next] + _slot_btns:
 		key.modulate.a = HUD_BUTTON_OPACITY
 	_is_touch_device = OS.get_name() == "Android" or DisplayServer.is_touchscreen_available()
 	_set_touch_controls_visible(_is_touch_device)
+
+
+func _draw_vertical_heat_bar() -> void:
+	if _heat_vert_ctrl == null:
+		return
+	var sz := _heat_vert_ctrl.size
+	var heat := clampf(player.core_heat, 0.0, 1.0) if player != null else 0.0
+	var cooling_off := player != null and player.cooling_off
+	var overheated := player != null and player.overheated
+	var bg_a := 0.72 if (heat > 0.01 or cooling_off) else 0.42
+	var brd_col := COL_SIGNAL if (overheated or heat >= 0.80) else (COL_SODIUM if heat >= 0.55 else (COL_COLD if (cooling_off or heat > 0.01) else Color(COL_PAPER_DIM, 0.55)))
+	var shell := _make_box(Color(COL_INK.r, COL_INK.g, COL_INK.b, bg_a), brd_col, 6, 0, 0, 1)
+	_heat_vert_ctrl.draw_style_box(shell, Rect2(Vector2.ZERO, sz))
+	if heat > 0.005:
+		var inner_h := maxf(4.0, (sz.y - 4.0) * heat)
+		var fill_y := sz.y - 2.0 - inner_h
+		var fill_col := COL_SIGNAL if (overheated or heat >= 0.80) else (COL_SODIUM if heat >= 0.55 else COL_COLD)
+		var fill_box := _make_box(Color(fill_col, 0.88), Color.TRANSPARENT, 4, 0, 0, 0)
+		_heat_vert_ctrl.draw_style_box(fill_box, Rect2(2.0, fill_y, sz.x - 4.0, inner_h))
+
+
+func _draw_flashlight_battery() -> void:
+	if _btn_flashlight == null or player == null:
+		return
+	var sz := _btn_flashlight.size
+	var bat := clampf(player.battery_charge, 0.0, 1.0)
+	var inner_h := maxf(0.0, (sz.y - 6.0) * bat)
+	var y_top := sz.y - 3.0 - inner_h
+	var low := bat <= 0.28
+	var fill_base := COL_SIGNAL if low else (COL_SODIUM if player.flashlight_on else COL_PAPER_DIM)
+	var fill_alpha := 0.38 if player.flashlight_on else 0.20
+	if inner_h > 1.0:
+		_btn_flashlight.draw_rect(Rect2(3.0, y_top, sz.x - 6.0, inner_h), Color(fill_base, fill_alpha), true)
+		_btn_flashlight.draw_rect(Rect2(3.0, y_top, sz.x - 6.0, 2.0), Color(fill_base, 0.92), true)
+
+
+func toggle_chat_input(open: bool) -> void:
+	if _chat_panel == null:
+		return
+	_chat_panel.visible = open
+	if open:
+		_chat_unread = false
+		if _btn_chat != null:
+			_btn_chat.queue_redraw()
+		if player != null:
+			player.controls_enabled = false
+			player.touch_move_vec = Vector2.ZERO
+			player.touch_sprinting = false
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		_chat_input.grab_focus()
+		_refresh_chat_feed_visibility()
+	else:
+		_chat_input.release_focus()
+		if player != null and _hud_root.visible and not _pause_modal.visible and not _safe_modal.visible and not _end_modal.visible:
+			player.controls_enabled = true
+			if DisplayServer.get_name() != "headless" and not _is_touch_device:
+				Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		_refresh_chat_feed_visibility()
+
+
+func _submit_chat_text(raw: String) -> void:
+	var clean := raw.strip_edges().left(96)
+	_chat_input.clear()
+	if not clean.is_empty():
+		chat_message_submitted.emit(clean)
+	toggle_chat_input(false)
+
+
+func add_chat_message(sender: String, text: String, is_self: bool = false) -> void:
+	var clean := text.strip_edges().left(96)
+	if clean.is_empty() or _chat_feed_box == null:
+		return
+	var who := sender.strip_edges().left(16)
+	if who.is_empty():
+		who = "SURVIVOR"
+	var pill := PanelContainer.new()
+	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill.add_theme_stylebox_override("panel", _make_box(Color(COL_INK.r, COL_INK.g, COL_INK.b, 0.80), COL_PHOSPHOR if is_self else COL_RULE_STRONG, 2, 10, 4, 1))
+	var lbl := Label.new()
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.text = "%s: %s" % [who, clean]
+	lbl.add_theme_font_override("font", _font_sans)
+	lbl.add_theme_font_size_override("font_size", 16)
+	lbl.add_theme_color_override("font_color", COL_PHOSPHOR if is_self else COL_PAPER)
+	pill.add_child(lbl)
+	_chat_feed_box.add_child(pill)
+	_chat_entries.append({"node": pill, "ttl": 9.0})
+	while _chat_entries.size() > 5:
+		var old: Dictionary = _chat_entries.pop_front()
+		if is_instance_valid(old["node"]):
+			(old["node"] as Control).queue_free()
+	if not is_self and _chat_panel != null and not _chat_panel.visible:
+		_chat_unread = true
+		if _btn_chat != null:
+			_btn_chat.queue_redraw()
+	_refresh_chat_feed_visibility()
+
+
+func clear_chat() -> void:
+	for e in _chat_entries:
+		if is_instance_valid(e["node"]):
+			(e["node"] as Control).queue_free()
+	_chat_entries.clear()
+	_chat_unread = false
+	if _chat_panel != null:
+		_chat_panel.visible = false
+	if _btn_chat != null:
+		_btn_chat.queue_redraw()
+
+
+func _refresh_chat_feed_visibility() -> void:
+	var open := _chat_panel != null and _chat_panel.visible
+	for e in _chat_entries:
+		var n := e["node"] as Control
+		if not is_instance_valid(n):
+			continue
+		var ttl: float = float(e["ttl"])
+		if open:
+			n.visible = true
+			n.modulate.a = 1.0
+		else:
+			n.visible = ttl > 0.0
+			n.modulate.a = clampf(ttl / 1.5, 0.0, 1.0)
+
+
+func _set_pause_subview(which: String) -> void:
+	_pause_subview = which
+	if _pause_main_view != null:
+		_pause_main_view.visible = (which == "main")
+	if _pause_settings_view != null:
+		_pause_settings_view.visible = (which == "settings")
+	if _pause_how_view != null:
+		_pause_how_view.visible = (which == "how")
+	if _pause_modal != null:
+		if which == "main":
+			_anchor_box(_pause_modal, 0.5, 0.5, 0.5, 0.5, -240.0, -210.0, 240.0, 210.0)
+		elif which == "settings":
+			_anchor_box(_pause_modal, 0.5, 0.5, 0.5, 0.5, -340.0, -290.0, 340.0, 290.0)
+			_set_pause_settings_tab(_pause_settings_tab)
+		elif which == "how":
+			_anchor_box(_pause_modal, 0.5, 0.5, 0.5, 0.5, -370.0, -320.0, 370.0, 320.0)
+			_turn_page(0)
+	_sync_pause_invite_visibility()
+
+
+func _sync_pause_invite_visibility() -> void:
+	if _btn_pause_invite == null:
+		return
+	var show_inv := _pause_modal != null and _pause_modal.visible and _pause_subview == "main" and not NetRelay.room_code.is_empty()
+	_btn_pause_invite.visible = show_inv
+	if show_inv:
+		_btn_pause_invite.text = Loc.t("PAUSE_INVITE_BTN") % NetRelay.room_code
+
+
+func _set_pause_settings_tab(tab: String) -> void:
+	_pause_settings_tab = tab
+	if _pause_gen_box != null:
+		_pause_gen_box.visible = (tab == "general")
+	if _pause_mic_box != null:
+		_pause_mic_box.visible = (tab == "mic")
+	if _pause_tab_general != null:
+		_style_button(_pause_tab_general, false, tab == "general")
+		_pause_tab_general.add_theme_font_size_override("font_size", 19)
+	if _pause_tab_mic != null:
+		_style_button(_pause_tab_mic, false, tab == "mic")
+		_pause_tab_mic.add_theme_font_size_override("font_size", 19)
+	if tab == "mic" and _pause_voice != null:
+		_pause_voice._refresh()
+
+
+func _refresh_pause_mic_mode_buttons() -> void:
+	var labels := [Loc.t("MIC_AUTOMATIC"), Loc.t("MIC_HOLD"), Loc.t("MIC_OFF")]
+	for i in range(mini(3, _pause_mic_mode_btns.size())):
+		var b := _pause_mic_mode_btns[i]
+		b.text = labels[i]
+		_style_button(b, false, SaveState.mic_mode == i)
+		b.add_theme_font_size_override("font_size", 17)
 
 
 func _toggle_dossier_pinned() -> void:
@@ -2240,7 +2437,7 @@ func _toggle_dossier_pinned() -> void:
 			dismiss_tutorial()
 		_tween_pop_in(_dossier_card, 0.98, 0.90, 0.16)
 	_style_button(_btn_dossier, false, _dossier_pinned)
-	_btn_dossier.add_theme_font_size_override("font_size", 19)
+	_btn_dossier.queue_redraw()
 	advance_tutorial_if_step(4)
 
 
@@ -2251,8 +2448,12 @@ func _set_touch_controls_visible(vis: bool) -> void:
 	for w in [_joy_base, _btn_sprint, _btn_fan, _btn_flashlight, _btn_crouch]:
 		if w != null:
 			w.visible = eff
+	if _heat_vert_ctrl != null:
+		_heat_vert_ctrl.visible = false
 	if _btn_mic_hud != null:
 		_btn_mic_hud.visible = not is_spec
+	if _btn_chat != null:
+		_btn_chat.visible = true
 	_sync_drop_button()
 	if _btn_ptt != null:
 		_btn_ptt.visible = false
@@ -2461,44 +2662,26 @@ func _make_mic_button() -> Button:
 
 
 func _build_pause_and_end_modals() -> void:
-	var modal_style := _make_box(COL_PANEL, COL_RULE_STRONG, 3, 26, 24, 1)
+	var modal_style := _make_box(COL_PANEL, COL_RULE_STRONG, 3, 26, 22, 1)
 
 	_pause_modal = PanelContainer.new()
 	_pause_modal.theme = _theme
-	_anchor_box(_pause_modal, 0.5, 0.5, 0.5, 0.5, -450.0, -160.0, 450.0, 160.0)
+	_anchor_box(_pause_modal, 0.5, 0.5, 0.5, 0.5, -240.0, -210.0, 240.0, 210.0)
 	_pause_modal.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_pause_modal.add_theme_stylebox_override("panel", modal_style)
 	_attach_corner_ticks(_pause_modal, COL_SODIUM, 11.0, 1.0)
 	_pause_modal.visible = false
 	add_child(_pause_modal)
 
-	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 24)
-	_pause_modal.add_child(columns)
-	var pv := VBoxContainer.new()
-	pv.custom_minimum_size.x = 320
-	pv.alignment = BoxContainer.ALIGNMENT_CENTER
-	pv.add_theme_constant_override("separation", 12)
-	columns.add_child(pv)
-	var rule := ColorRect.new()
-	rule.custom_minimum_size.x = 1
-	rule.color = COL_RULE
-	columns.add_child(rule)
-	var audio := VBoxContainer.new()
-	audio.alignment = BoxContainer.ALIGNMENT_CENTER
-	audio.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	audio.add_theme_constant_override("separation", 10)
-	columns.add_child(audio)
-	_pause_voice_title = Label.new()
-	_pause_voice_title.uppercase = true
-	_pause_voice_title.add_theme_font_override("font", _font_display)
-	_pause_voice_title.add_theme_font_size_override("font_size", 24)
-	_pause_voice_title.add_theme_color_override("font_color", COL_PAPER)
-	audio.add_child(_pause_voice_title)
-	_pause_mic_mode = _make_mic_button()
-	audio.add_child(_pause_mic_mode)
-	_pause_voice = VoiceSettings.new(true)
-	audio.add_child(_pause_voice)
+	var pause_stack := VBoxContainer.new()
+	pause_stack.add_theme_constant_override("separation", 0)
+	_pause_modal.add_child(pause_stack)
+
+	# --- PAUSE VIEW 1: MAIN (Resume, Settings, How to Play, Main Menu — NO Restart!) ---
+	_pause_main_view = VBoxContainer.new()
+	_pause_main_view.alignment = BoxContainer.ALIGNMENT_CENTER
+	_pause_main_view.add_theme_constant_override("separation", 12)
+	pause_stack.add_child(_pause_main_view)
 
 	_pause_title_lbl = Label.new()
 	_pause_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2506,12 +2689,12 @@ func _build_pause_and_end_modals() -> void:
 	_pause_title_lbl.add_theme_font_override("font", _font_display)
 	_pause_title_lbl.add_theme_font_size_override("font_size", 32)
 	_pause_title_lbl.add_theme_color_override("font_color", COL_PAPER)
-	pv.add_child(_pause_title_lbl)
+	_pause_main_view.add_child(_pause_title_lbl)
 
 	var p_sep := ColorRect.new()
 	p_sep.custom_minimum_size = Vector2(0, 1)
 	p_sep.color = COL_RULE
-	pv.add_child(p_sep)
+	_pause_main_view.add_child(p_sep)
 
 	_btn_resume = Button.new()
 	_btn_resume.custom_minimum_size = Vector2(0, 52)
@@ -2520,12 +2703,50 @@ func _build_pause_and_end_modals() -> void:
 		toggle_pause_modal(false)
 		resume_requested.emit()
 	)
-	pv.add_child(_btn_resume)
+	_pause_main_view.add_child(_btn_resume)
 
+	_btn_pause_settings = Button.new()
+	_btn_pause_settings.custom_minimum_size = Vector2(0, 52)
+	_style_button(_btn_pause_settings, false, false)
+	_btn_pause_settings.pressed.connect(func():
+		SynthAudio.play_2d("ui_click", -5.0)
+		_set_pause_subview("settings")
+	)
+	_pause_main_view.add_child(_btn_pause_settings)
+
+	_btn_pause_how = Button.new()
+	_btn_pause_how.custom_minimum_size = Vector2(0, 52)
+	_style_button(_btn_pause_how, false, false)
+	_btn_pause_how.pressed.connect(func():
+		SynthAudio.play_2d("ui_click", -5.0)
+		_set_pause_subview("how")
+	)
+	_pause_main_view.add_child(_btn_pause_how)
+
+	# Keep _btn_restart hidden (removed from Pause per UX spec)
+	_btn_restart = Button.new()
+	_btn_restart.visible = false
+	_pause_main_view.add_child(_btn_restart)
+
+	_btn_to_menu = Button.new()
+	_btn_to_menu.custom_minimum_size = Vector2(0, 52)
+	_style_button(_btn_to_menu, false, false)
+	_btn_to_menu.pressed.connect(func():
+		toggle_pause_modal(false)
+		return_to_menu_requested.emit()
+	)
+	_pause_main_view.add_child(_btn_to_menu)
+
+	# Separate floating Invite button directly below Pause modal in Co-op
 	_btn_pause_invite = Button.new()
-	_btn_pause_invite.custom_minimum_size = Vector2(0, 48)
+	_btn_pause_invite.theme = _theme
+	_anchor_box(_btn_pause_invite, 0.5, 0.5, 0.5, 0.5, -240.0, 224.0, 240.0, 276.0)
+	_btn_pause_invite.custom_minimum_size = Vector2(480, 52)
 	_style_button(_btn_pause_invite, false, false)
+	_btn_pause_invite.add_theme_stylebox_override("normal", _make_box(COL_PANEL, Color(COL_PHOSPHOR, 0.72), 3, 16, 10, 1))
+	_btn_pause_invite.add_theme_stylebox_override("hover", _make_box(COL_PANEL_HI, COL_PHOSPHOR, 3, 16, 10, 1))
 	_btn_pause_invite.add_theme_color_override("font_color", COL_PHOSPHOR)
+	_attach_corner_ticks(_btn_pause_invite, COL_PHOSPHOR, 8.0, 1.0)
 	_btn_pause_invite.visible = false
 	_btn_pause_invite.pressed.connect(func():
 		if NetRelay.room_code.is_empty():
@@ -2537,25 +2758,287 @@ func _build_pause_and_end_modals() -> void:
 		var toast_key := "TOAST_INVITE_CODE_ONLY" if OS.has_feature("web") else "TOAST_INVITE_SHARED"
 		show_toast(Loc.t(toast_key) % NetRelay.room_code)
 	)
-	pv.add_child(_btn_pause_invite)
+	add_child(_btn_pause_invite)
 
-	_btn_restart = Button.new()
-	_btn_restart.custom_minimum_size = Vector2(0, 50)
-	_style_button(_btn_restart, false, false)
-	_btn_restart.pressed.connect(func():
-		toggle_pause_modal(false)
-		restart_match_requested.emit()
-	)
-	pv.add_child(_btn_restart)
+	# --- PAUSE VIEW 2: SETTINGS (General: Camera Sens + Master Vol | Microphone: 3 mode buttons + Mic/Team/Peer sliders) ---
+	_pause_settings_view = VBoxContainer.new()
+	_pause_settings_view.add_theme_constant_override("separation", 12)
+	_pause_settings_view.visible = false
+	pause_stack.add_child(_pause_settings_view)
 
-	_btn_to_menu = Button.new()
-	_btn_to_menu.custom_minimum_size = Vector2(0, 50)
-	_style_button(_btn_to_menu, false, false)
-	_btn_to_menu.pressed.connect(func():
-		toggle_pause_modal(false)
-		return_to_menu_requested.emit()
+	var ps_hdr := HBoxContainer.new()
+	ps_hdr.add_theme_constant_override("separation", 10)
+	_pause_settings_view.add_child(ps_hdr)
+
+	_pause_settings_title = Label.new()
+	_pause_settings_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_settings_title.uppercase = true
+	_pause_settings_title.add_theme_font_override("font", _font_display)
+	_pause_settings_title.add_theme_font_size_override("font_size", 28)
+	_pause_settings_title.add_theme_color_override("font_color", COL_PAPER)
+	ps_hdr.add_child(_pause_settings_title)
+
+	_btn_pause_settings_back = Button.new()
+	_btn_pause_settings_back.custom_minimum_size = Vector2(128, 44)
+	_style_button(_btn_pause_settings_back, false, false)
+	_btn_pause_settings_back.pressed.connect(func():
+		SynthAudio.play_2d("ui_click", -5.0)
+		_set_pause_subview("main")
 	)
-	pv.add_child(_btn_to_menu)
+	ps_hdr.add_child(_btn_pause_settings_back)
+
+	var ps_tabs := HBoxContainer.new()
+	ps_tabs.add_theme_constant_override("separation", 10)
+	_pause_settings_view.add_child(ps_tabs)
+
+	_pause_tab_general = Button.new()
+	_pause_tab_general.custom_minimum_size = Vector2(0, 48)
+	_pause_tab_general.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_tab_general.pressed.connect(func():
+		SynthAudio.play_2d("ui_click", -5.0)
+		_set_pause_settings_tab("general")
+	)
+	ps_tabs.add_child(_pause_tab_general)
+
+	_pause_tab_mic = Button.new()
+	_pause_tab_mic.custom_minimum_size = Vector2(0, 48)
+	_pause_tab_mic.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_tab_mic.pressed.connect(func():
+		SynthAudio.play_2d("ui_click", -5.0)
+		_set_pause_settings_tab("mic")
+	)
+	ps_tabs.add_child(_pause_tab_mic)
+
+	# Sub-tab A: General Settings (Camera Sensitivity + Master Volume)
+	_pause_gen_box = VBoxContainer.new()
+	_pause_gen_box.add_theme_constant_override("separation", 10)
+	_pause_settings_view.add_child(_pause_gen_box)
+
+	var ps_sens_row := HBoxContainer.new()
+	_pause_gen_box.add_child(ps_sens_row)
+	_pause_lbl_sens = Label.new()
+	_pause_lbl_sens.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_lbl_sens.add_theme_font_size_override("font_size", 20)
+	_pause_lbl_sens.add_theme_color_override("font_color", COL_PAPER)
+	ps_sens_row.add_child(_pause_lbl_sens)
+	_pause_val_sens = Label.new()
+	_pause_val_sens.add_theme_font_override("font", _font_mono_bold)
+	_pause_val_sens.add_theme_font_size_override("font_size", 20)
+	_pause_val_sens.add_theme_color_override("font_color", COL_SODIUM)
+	ps_sens_row.add_child(_pause_val_sens)
+
+	_pause_slider_sens = TouchSlider.new()
+	_pause_slider_sens.custom_minimum_size = Vector2(0, 44)
+	_pause_slider_sens.min_value = 0.3
+	_pause_slider_sens.max_value = 2.5
+	_pause_slider_sens.step = 0.05
+	_pause_slider_sens.value = SaveState.look_sensitivity
+	_pause_slider_sens.value_changed.connect(func(v: float):
+		SaveState.look_sensitivity = v
+		SaveState.save_profile()
+		if _slider_sens != null:
+			_slider_sens.set_value_no_signal(v)
+		refresh_texts()
+	)
+	_pause_gen_box.add_child(_pause_slider_sens)
+
+	var ps_vol_row := HBoxContainer.new()
+	_pause_gen_box.add_child(ps_vol_row)
+	_pause_lbl_vol = Label.new()
+	_pause_lbl_vol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_lbl_vol.add_theme_font_size_override("font_size", 20)
+	_pause_lbl_vol.add_theme_color_override("font_color", COL_PAPER)
+	ps_vol_row.add_child(_pause_lbl_vol)
+	_pause_val_vol = Label.new()
+	_pause_val_vol.add_theme_font_override("font", _font_mono_bold)
+	_pause_val_vol.add_theme_font_size_override("font_size", 20)
+	_pause_val_vol.add_theme_color_override("font_color", COL_SODIUM)
+	ps_vol_row.add_child(_pause_val_vol)
+
+	_pause_slider_vol = TouchSlider.new()
+	_pause_slider_vol.custom_minimum_size = Vector2(0, 44)
+	_pause_slider_vol.min_value = 0.05
+	_pause_slider_vol.max_value = 1.2
+	_pause_slider_vol.step = 0.05
+	_pause_slider_vol.value = SaveState.master_volume
+	_pause_slider_vol.value_changed.connect(func(v: float):
+		SaveState.master_volume = v
+		SaveState.save_profile()
+		if _slider_vol != null:
+			_slider_vol.set_value_no_signal(v)
+		refresh_texts()
+	)
+	_pause_gen_box.add_child(_pause_slider_vol)
+
+	# Sub-tab B: Microphone & Squad Voice Settings (3 mic mode buttons + Mic/Team/Per-player sliders)
+	_pause_mic_box = VBoxContainer.new()
+	_pause_mic_box.add_theme_constant_override("separation", 10)
+	_pause_mic_box.visible = false
+	_pause_settings_view.add_child(_pause_mic_box)
+
+	_pause_voice_title = Label.new()
+	_pause_voice_title.visible = false
+	_pause_mic_box.add_child(_pause_voice_title)
+
+	_pause_mic_mode = _make_mic_button()
+	_pause_mic_mode.visible = false
+	_pause_mic_box.add_child(_pause_mic_mode)
+
+	var mic_mode_row := HBoxContainer.new()
+	mic_mode_row.add_theme_constant_override("separation", 8)
+	_pause_mic_box.add_child(mic_mode_row)
+	_pause_mic_mode_btns.clear()
+	for m_idx in range(3):
+		var mb := Button.new()
+		mb.custom_minimum_size = Vector2(0, 46)
+		mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var cap_m := m_idx
+		mb.pressed.connect(func():
+			SynthAudio.play_2d("ui_click", -5.0)
+			SaveState.mic_mode = cap_m
+			SaveState.save_profile()
+			refresh_texts()
+		)
+		mic_mode_row.add_child(mb)
+		_pause_mic_mode_btns.append(mb)
+
+	var voice_scroll := ScrollContainer.new()
+	voice_scroll.custom_minimum_size = Vector2(0, 320)
+	voice_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	voice_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_pause_mic_box.add_child(voice_scroll)
+
+	_pause_voice = VoiceSettings.new(true)
+	_pause_voice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	voice_scroll.add_child(_pause_voice)
+
+	# --- PAUSE VIEW 3: HOW TO PLAY (4-page illustrated Field Manual moved out of Main Menu) ---
+	_pause_how_view = VBoxContainer.new()
+	_pause_how_view.add_theme_constant_override("separation", 10)
+	_pause_how_view.visible = false
+	pause_stack.add_child(_pause_how_view)
+
+	var ph_hdr := HBoxContainer.new()
+	ph_hdr.add_theme_constant_override("separation", 10)
+	_pause_how_view.add_child(ph_hdr)
+
+	_how_title_lbl = Label.new()
+	_how_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_how_title_lbl.uppercase = true
+	_how_title_lbl.add_theme_font_override("font", _font_display)
+	_how_title_lbl.add_theme_font_size_override("font_size", 28)
+	_how_title_lbl.add_theme_color_override("font_color", COL_PAPER)
+	ph_hdr.add_child(_how_title_lbl)
+	_pause_how_title = _how_title_lbl
+
+	_btn_pause_how_back = Button.new()
+	_btn_pause_how_back.custom_minimum_size = Vector2(128, 44)
+	_style_button(_btn_pause_how_back, false, false)
+	_btn_pause_how_back.pressed.connect(func():
+		SynthAudio.play_2d("ui_click", -5.0)
+		_set_pause_subview("main")
+	)
+	ph_hdr.add_child(_btn_pause_how_back)
+
+	_how_sketch = Sketch.new()
+	_how_sketch.custom_minimum_size.y = 154
+	_pause_how_view.add_child(_how_sketch)
+	_how_body_lbl = Label.new()
+	_how_body_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_how_body_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_how_body_lbl.custom_minimum_size.y = 70
+	_how_body_lbl.add_theme_font_size_override("font_size", 21)
+	_how_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_pause_how_view.add_child(_how_body_lbl)
+
+	var pages := HBoxContainer.new()
+	pages.alignment = BoxContainer.ALIGNMENT_CENTER
+	_pause_how_view.add_child(pages)
+	_page_buttons.clear()
+	for direction in [-1, 0, 1]:
+		if direction == 0:
+			_how_index = Label.new()
+			_how_index.custom_minimum_size.x = 140
+			_how_index.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			_how_index.add_theme_font_size_override("font_size", 22)
+			pages.add_child(_how_index)
+			continue
+		var flip := Button.new()
+		_style_button(flip)
+		_page_buttons.append(flip)
+		flip.add_theme_font_size_override("font_size", 22)
+		flip.custom_minimum_size = Vector2(168, 52)
+		flip.pressed.connect(_turn_page.bind(direction))
+		pages.add_child(flip)
+
+	var how_scroll := ScrollContainer.new()
+	how_scroll.custom_minimum_size = Vector2(0, 140)
+	how_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	how_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_pause_how_view.add_child(how_scroll)
+	_manual_keys_grid = GridContainer.new()
+	_manual_keys_grid.columns = 2
+	_manual_keys_grid.add_theme_constant_override("h_separation", 14)
+	_manual_keys_grid.add_theme_constant_override("v_separation", 7)
+	how_scroll.add_child(_manual_keys_grid)
+	_manual_keys_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var key_specs := [
+		["WASD", "KEY_MOVE"],
+		["SHIFT", "KEY_SPRINT"],
+		["E / LMB", "KEY_INTERACT"],
+		["F", "KEY_LIGHT"],
+		["R", "KEY_CELL"],
+		["C", "KEY_CROUCH"],
+		["SPACE", "KEY_COOLING"],
+		["G / Q", "KEY_THROW"],
+		["RMB", "KEY_USE"],
+		["TAB", "KEY_DOSSIER"],
+		["T", "KEY_CHAT"],
+	]
+	_manual_key_rows.clear()
+	for ks in key_specs:
+		var row := HBoxContainer.new()
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_theme_constant_override("separation", 8)
+		_manual_keys_grid.add_child(row)
+
+		var cap_panel := PanelContainer.new()
+		cap_panel.custom_minimum_size = Vector2(82, 28)
+		cap_panel.add_theme_stylebox_override("panel", _make_box(COL_INK, COL_RULE_STRONG, 2, 6, 3, 1))
+		row.add_child(cap_panel)
+
+		var cap_lbl := Label.new()
+		cap_lbl.text = ks[0]
+		cap_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cap_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		cap_lbl.add_theme_font_override("font", _font_mono_bold)
+		cap_lbl.add_theme_font_size_override("font_size", 16)
+		cap_lbl.add_theme_color_override("font_color", COL_SODIUM)
+		cap_panel.add_child(cap_lbl)
+
+		var desc_lbl := Label.new()
+		desc_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		desc_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		desc_lbl.add_theme_font_override("font", _font_sans)
+		desc_lbl.add_theme_font_size_override("font_size", 18)
+		desc_lbl.add_theme_color_override("font_color", COL_PAPER_DIM)
+		row.add_child(desc_lbl)
+
+		_manual_key_rows.append({"id": ks[1], "lbl": desc_lbl})
+
+	_btn_replay_tutorial = Button.new()
+	_btn_replay_tutorial.custom_minimum_size = Vector2(0, 46)
+	_style_button(_btn_replay_tutorial, false, not SaveState.tutorial_completed)
+	_btn_replay_tutorial.add_theme_font_size_override("font_size", 18)
+	_btn_replay_tutorial.pressed.connect(func():
+		SynthAudio.play_2d("ui_click", -5.0)
+		SaveState.tutorial_completed = false
+		SaveState.double_tap_hints_done = 0
+		SaveState.save_profile()
+		refresh_texts()
+	)
+	_pause_how_view.add_child(_btn_replay_tutorial)
 
 	_end_modal = PanelContainer.new()
 	_end_modal.theme = _theme
@@ -2657,6 +3140,7 @@ func show_main_menu() -> void:
 	_hud_root.visible = false
 	_safe_modal.visible = false
 	_pause_modal.visible = false
+	_sync_pause_invite_visibility()
 	_end_modal.visible = false
 	_modal_scrim.visible = false
 	_black_curtain.visible = false
@@ -2675,7 +3159,7 @@ func show_main_menu() -> void:
 
 
 func _sync_menu_mic() -> void:
-	var briefing := _card_coop.visible and not NetRelay.room_code.is_empty()
+	var briefing := _card_coop.visible and (not NetRelay.room_code.is_empty() or _card_coop.is_identity_gate_visible())
 	_menu_nav.visible = not briefing
 	_monster_window.visible = not briefing
 	if not _menu_root.visible:
@@ -2700,6 +3184,7 @@ func show_gameplay_hud() -> void:
 		_ascii_cctv_stamp.match_sec = 0.0
 	_safe_modal.visible = false
 	_pause_modal.visible = false
+	_sync_pause_invite_visibility()
 	_end_modal.visible = false
 	_modal_scrim.visible = false
 	_set_visor_damage(0.0)
@@ -2711,7 +3196,7 @@ func show_gameplay_hud() -> void:
 	_dossier_peek_timer = 4.0
 	_dossier_card.visible = true
 	_style_button(_btn_dossier, false, false)
-	_btn_dossier.add_theme_font_size_override("font_size", 19)
+	clear_chat()
 	_update_sector_label()
 	if DisplayServer.get_name() != "headless" and not _is_touch_device:
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
@@ -2738,16 +3223,22 @@ func _update_sector_label() -> void:
 
 
 func toggle_pause_modal(open: bool) -> void:
+	if open and _chat_panel != null and _chat_panel.visible:
+		toggle_chat_input(false)
 	_pause_modal.visible = open
 	_modal_scrim.visible = open or _safe_modal.visible or _end_modal.visible
 	if open:
 		_release_mic()
-		if _btn_pause_invite != null:
-			var has_room := not NetRelay.room_code.is_empty()
-			_btn_pause_invite.visible = has_room
-			if has_room:
-				_btn_pause_invite.text = Loc.t("PAUSE_INVITE_BTN") % NetRelay.room_code
+		_pause_settings_tab = "general"
+		_set_pause_subview("main")
+		if _pause_slider_sens != null:
+			_pause_slider_sens.set_value_no_signal(SaveState.look_sensitivity)
+		if _pause_slider_vol != null:
+			_pause_slider_vol.set_value_no_signal(SaveState.master_volume)
+		_sync_pause_invite_visibility()
 		_tween_pop_in(_pause_modal, 0.96, 0.88, 0.18)
+	else:
+		_sync_pause_invite_visibility()
 	if player != null:
 		player.controls_enabled = not open
 	if open:
@@ -2817,6 +3308,13 @@ func _process(delta: float) -> void:
 			_tap_ripple_ctrl.visible = false
 		else:
 			_tap_ripple_ctrl.queue_redraw()
+
+	if not _chat_entries.is_empty() and _hud_root != null and _hud_root.visible:
+		var open_chat := _chat_panel != null and _chat_panel.visible
+		if not open_chat:
+			for e in _chat_entries:
+				e["ttl"] = maxf(0.0, float(e["ttl"]) - delta)
+			_refresh_chat_feed_visibility()
 
 
 func _spawn_tap_ripple(pos: Vector2) -> void:
@@ -3003,7 +3501,9 @@ func update_objectives(planks_done: bool, cable_done: bool, power_done: bool, pa
 	var prev_count := _seals_done_count
 	_obj_done_flags = [planks_done, cable_done, power_done, padlock_done]
 	_seals_done_count = int(planks_done) + int(cable_done) + int(power_done) + int(padlock_done)
-	_btn_dossier.text = Loc.t("DOSSIER_BTN") % _seals_done_count
+	_btn_dossier.text = ""
+	_btn_dossier.tooltip_text = Loc.t("DOSSIER_BTN") % _seals_done_count
+	_btn_dossier.queue_redraw()
 
 	if _seals_done_count >= 4:
 		_obj_header_lbl.text = Loc.t("OBJ_OPEN_EXIT")
@@ -3060,6 +3560,11 @@ func set_aim_prompt(text: String) -> void:
 
 func show_toast(msg: String) -> void:
 	_toast_lbl.text = msg
+	if not msg.is_empty() and _font_mono_bold != null:
+		var max_line := 0.0
+		for ln in msg.split("\n"):
+			max_line = maxf(max_line, _font_mono_bold.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x)
+		_toast_lbl.custom_minimum_size.x = clampf(max_line + 18.0, 220.0, 560.0)
 	_toast_plate.visible = not msg.is_empty()
 	_toast_timer = 3.6
 
@@ -3109,12 +3614,10 @@ func _switch_menu_card(which: String) -> void:
 	_card_solo.visible = (which == "solo")
 	_card_coop.visible = (which == "coop")
 	_card_settings.visible = (which == "settings")
-	_card_how.visible = (which == "how")
-	_sync_menu_mic()
+	_card_how.visible = false
 	_style_nav_switch(_btn_nav_solo, which == "solo")
 	_style_nav_switch(_btn_nav_coop, which == "coop")
 	_style_nav_switch(_btn_nav_settings, which == "settings")
-	_style_nav_switch(_btn_nav_how, which == "how")
 
 	var active_card: PanelContainer = null
 	if which == "solo":
@@ -3124,8 +3627,7 @@ func _switch_menu_card(which: String) -> void:
 		_card_coop.open_browser()
 	elif which == "settings":
 		active_card = _card_settings
-	elif which == "how":
-		active_card = _card_how
+	_sync_menu_mic()
 	if active_card != null:
 		var start_sc := 1.0 if which == "coop" else 0.975
 		_tween_pop_in(active_card, start_sc, 0.90, 0.19)
@@ -3217,6 +3719,21 @@ func refresh_texts() -> void:
 	_val_sens_lbl.text = "%.2fx" % SaveState.look_sensitivity
 	_lbl_vol.text = Loc.t("SET_VOL")
 	_val_vol_lbl.text = "%d%%" % int(round(SaveState.master_volume * 100.0))
+	if _pause_lbl_sens != null:
+		_pause_lbl_sens.text = Loc.t("SET_SENS")
+		_pause_val_sens.text = "%.2fx" % SaveState.look_sensitivity
+		_pause_lbl_vol.text = Loc.t("SET_VOL")
+		_pause_val_vol.text = "%d%%" % int(round(SaveState.master_volume * 100.0))
+	if _pause_settings_title != null:
+		_pause_settings_title.text = Loc.t("SETTINGS_TITLE")
+		_btn_pause_settings_back.text = Loc.t("MENU_BACK")
+		_btn_pause_how_back.text = Loc.t("MENU_BACK")
+		_pause_tab_general.text = Loc.t("PAUSE_TAB_GENERAL")
+		_pause_tab_mic.text = Loc.t("PAUSE_TAB_MIC")
+		_set_pause_settings_tab(_pause_settings_tab)
+		_refresh_pause_mic_mode_buttons()
+	if _chat_input != null:
+		_chat_input.placeholder_text = Loc.t("CHAT_PLACEHOLDER")
 	_refresh_mic_settings()
 	if _btn_ptt != null:
 		_btn_ptt.visible = false
@@ -3271,6 +3788,7 @@ func refresh_texts() -> void:
 		"KEY_THROW": Loc.t("KEY_THROW"),
 		"KEY_USE": Loc.t("KEY_USE"),
 		"KEY_DOSSIER": Loc.t("KEY_DOSSIER"),
+		"KEY_CHAT": Loc.t("KEY_CHAT"),
 	}
 	for row_d in _manual_key_rows:
 		var lbl: Label = row_d["lbl"]
@@ -3280,11 +3798,17 @@ func refresh_texts() -> void:
 	_pause_title_lbl.text = Loc.t("PAUSE_TITLE")
 	_pause_voice_title.text = Loc.t("VOICE_SETTINGS")
 	_btn_resume.text = Loc.t("PAUSE_RESUME")
+	if _btn_pause_settings != null:
+		_btn_pause_settings.text = Loc.t("MENU_SETTINGS")
+	if _btn_pause_how != null:
+		_btn_pause_how.text = Loc.t("MENU_HOW_TO_PLAY")
 	_btn_restart.text = Loc.t("PAUSE_RESTART")
 	_btn_to_menu.text = Loc.t("PAUSE_MAIN_MENU")
 	_btn_play_again.text = Loc.t("PAUSE_RESTART")
 	_btn_end_menu.text = Loc.t("PAUSE_MAIN_MENU")
-	_btn_dossier.text = Loc.t("DOSSIER_BTN") % _seals_done_count
+	_btn_dossier.text = ""
+	_btn_dossier.tooltip_text = Loc.t("DOSSIER_BTN") % _seals_done_count
+	_btn_dossier.queue_redraw()
 	if _obj_header_lbl != null and _obj_rows.size() == 4:
 		update_objectives(_obj_done_flags[0], _obj_done_flags[1], _obj_done_flags[2], _obj_done_flags[3])
 	_update_sector_label()
@@ -3403,6 +3927,10 @@ func update_runtime_hud(
 			var flash_idle_brd := Color(COL_SIGNAL, 0.80) if low_bat else COL_RULE_STRONG
 			_apply_touch_btn_highlight(_btn_sprint, player.touch_sprinting, COL_SODIUM)
 			_apply_touch_btn_highlight(_btn_flashlight, player.flashlight_on, flash_col, flash_idle_brd)
+			if absf(player.battery_charge - _last_drawn_bat) > 0.004 or player.flashlight_on != _last_drawn_flash_on:
+				_last_drawn_bat = player.battery_charge
+				_last_drawn_flash_on = player.flashlight_on
+				_btn_flashlight.queue_redraw()
 			_apply_touch_btn_highlight(_btn_crouch, player.is_crouching, COL_SODIUM)
 			_apply_touch_btn_highlight(_btn_fan, player.cooling_off or player.overheated, COL_SIGNAL if player.overheated else COL_COLD)
 			_sync_drop_button()
@@ -3564,25 +4092,21 @@ func _refresh_mic_settings() -> void:
 		button.text = "%s: %s" % [Loc.t("SET_MIC"), mic_status_text()]
 		_style_button(button, false, AcousticBus.mic_available)
 		button.add_theme_font_size_override("font_size", 20)
+	_refresh_pause_mic_mode_buttons()
 
 
 func _draw_mic_meter() -> void:
 	if not AcousticBus.mic_available:
 		return
-	var size := _btn_mic_hud.size
-	var level := AcousticBus.mic_level
-	const SEGMENTS := 10
-	const PITCH := 6
-	var x := roundf((size.x - (SEGMENTS * PITCH - 2)) * 0.5)
-	var y := size.y - 9.0
-	_btn_mic_hud.draw_rect(Rect2(x - 2, y - 1, SEGMENTS * PITCH + 2, 7), COL_INK)
-	for i in SEGMENTS:
-		var color := COL_RULE_STRONG
-		if i < ceili(level * SEGMENTS):
-			color = COL_PHOSPHOR
-			if i >= floori(AcousticBus.VOICE_ALERT_LEVEL * SEGMENTS):
-				color = COL_SIGNAL if level > AcousticBus.VOICE_ALERT_LEVEL else COL_SODIUM
-		_btn_mic_hud.draw_rect(Rect2(x + i * PITCH, y, 4, 5), color)
+	var sz := _btn_mic_hud.size
+	var level := clampf(AcousticBus.mic_level, 0.0, 1.0)
+	if level <= 0.005:
+		return
+	var inner_h := (sz.y - 4.0) * level
+	var y_top := sz.y - 2.0 - inner_h
+	var fill_col := COL_SIGNAL if level > AcousticBus.VOICE_ALERT_LEVEL else (COL_SODIUM if level > AcousticBus.VOICE_ALERT_LEVEL * 0.72 else COL_PHOSPHOR)
+	_btn_mic_hud.draw_rect(Rect2(2.0, y_top, sz.x - 4.0, inner_h), Color(fill_col, 0.42), true)
+	_btn_mic_hud.draw_rect(Rect2(2.0, y_top, sz.x - 4.0, 2.0), Color(fill_col, 0.92), true)
 
 
 func _refresh_mic_hud_visual() -> void:
@@ -3633,7 +4157,7 @@ func _release_mic() -> void:
 
 
 func _is_point_in_hud_buttons(pt: Vector2) -> bool:
-	for b in [_btn_pause, _btn_dossier, _tut_skip_btn, _tut_next_btn, _btn_sprint, _btn_fan, _btn_flashlight, _btn_crouch, _btn_drop, _btn_mic_hud, _btn_spectate_next]:
+	for b in [_btn_pause, _btn_dossier, _btn_chat, _chat_panel, _tut_skip_btn, _tut_next_btn, _btn_sprint, _btn_fan, _btn_flashlight, _btn_crouch, _btn_drop, _btn_mic_hud, _btn_spectate_next]:
 		if b != null and b.is_visible_in_tree() and b.get_global_rect().has_point(pt):
 			return true
 	for sb in _slot_btns:
@@ -3694,6 +4218,12 @@ func _input(event: InputEvent) -> void:
 
 	if event is InputEventKey:
 		var k := event as InputEventKey
+		if _chat_panel != null and _chat_panel.visible:
+			if k.pressed and not k.echo and k.keycode == KEY_ESCAPE:
+				toggle_chat_input(false)
+				if get_viewport() != null:
+					get_viewport().set_input_as_handled()
+			return
 		if k.pressed and not k.echo and k.keycode == KEY_ESCAPE:
 			if _menu_root.visible and _card_coop.visible:
 				_card_coop.close_browser()
@@ -3702,7 +4232,15 @@ func _input(event: InputEvent) -> void:
 			elif _safe_modal.visible:
 				close_safe_modal()
 			elif _hud_root.visible and not _end_modal.visible:
-				toggle_pause_modal(not _pause_modal.visible)
+				if _pause_modal.visible and _pause_subview != "main":
+					_set_pause_subview("main")
+				else:
+					toggle_pause_modal(not _pause_modal.visible)
+		elif k.pressed and not k.echo and k.keycode == KEY_T and _hud_root.visible and not _pause_modal.visible and not _safe_modal.visible and not _end_modal.visible:
+			toggle_chat_input(true)
+			if get_viewport() != null:
+				get_viewport().set_input_as_handled()
+			return
 		elif k.pressed and not k.echo and k.keycode == KEY_ENTER and _tut_active and not _pause_modal.visible and not _end_modal.visible:
 			advance_tutorial_if_step(_tut_step)
 			get_viewport().set_input_as_handled()
@@ -3715,7 +4253,7 @@ func _input(event: InputEvent) -> void:
 					get_viewport().set_input_as_handled()
 				return
 
-	if not _hud_root.visible or _safe_modal.visible or _pause_modal.visible or _end_modal.visible:
+	if not _hud_root.visible or _safe_modal.visible or _pause_modal.visible or _end_modal.visible or (_chat_panel != null and _chat_panel.visible):
 		return
 
 	var vp_rect := get_viewport().get_visible_rect()

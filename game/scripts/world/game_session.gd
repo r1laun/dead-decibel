@@ -119,6 +119,7 @@ func _ready() -> void:
 	hud.return_to_menu_requested.connect(enter_main_menu)
 	hud.safe_code_submitted.connect(_on_safe_code_submitted)
 	hud.spectate_next_requested.connect(_cycle_spectator_target)
+	hud.chat_message_submitted.connect(_on_local_chat_submitted)
 
 	NetRelay.peer_updated.connect(_on_peer_updated)
 	NetRelay.peer_removed.connect(_on_peer_removed)
@@ -169,10 +170,96 @@ func _clear_world() -> void:
 	_stop_spectating()
 
 
+func _on_local_chat_submitted(text: String) -> void:
+	if phase != Phase.PLAYING:
+		return
+	var clean := text.strip_edges().left(96)
+	if clean.is_empty():
+		return
+	hud.add_chat_message(SaveState.callsign, clean, true)
+	NetRelay.send_game_event("chat", {"callsign": SaveState.callsign, "text": clean})
+
+
+func _safe_drop_pos(raw_pos: Vector3) -> Vector3:
+	var out := Vector3(raw_pos.x, maxf(0.08, raw_pos.y), raw_pos.z)
+	for lk in _lockers.values():
+		var inside: Vector3 = lk.get("inside_pos", Vector3.ZERO)
+		if Vector2(out.x - inside.x, out.z - inside.z).length() < 0.75:
+			var ex: Vector3 = lk.get("exit_pos", out)
+			return Vector3(ex.x, 0.08, ex.z)
+	return Vector3(out.x, 0.08, out.z)
+
+
+func _spawn_dead_corpse(skin_idx: int, pos: Vector3, yaw: float, corpse_callsign: String) -> Node3D:
+	if dynamic_root == null:
+		return null
+	var idx := clampi(skin_idx, 0, RemoteListener.ROBOT_MODELS.size() - 1)
+	var model_name := RemoteListener.ROBOT_MODELS[idx]
+	if AssetLibrary.get_model_scene(model_name) == null:
+		model_name = "survivor_hazmat"
+	var holder := Node3D.new()
+	holder.name = "DeadCorpse"
+	holder.position = Vector3(pos.x, maxf(0.0, pos.y), pos.z)
+	holder.rotation.y = yaw
+	dynamic_root.add_child(holder)
+
+	var avatar := AssetLibrary.instantiate_model(model_name)
+	holder.add_child(avatar)
+	var anim := AssetLibrary.find_animation_player(avatar)
+	if anim != null:
+		anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+		var downed_clip := ""
+		var idle_clip := ""
+		for aname in anim.get_animation_list():
+			var norm := aname.to_lower().replace("_", "").replace("-", "").replace(" ", "")
+			if norm.contains("downed"):
+				downed_clip = aname
+			elif norm.contains("idle"):
+				idle_clip = aname
+		var clip := downed_clip if not downed_clip.is_empty() else idle_clip
+		if not clip.is_empty():
+			anim.play(clip, 0.0)
+			anim.seek(0.25, true)
+
+	if not corpse_callsign.is_empty():
+		var lbl := Label3D.new()
+		lbl.position = Vector3(0, 0.95, 0)
+		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lbl.font_size = 26
+		lbl.outline_size = 6
+		lbl.outline_modulate = RemoteListener.COL_INK
+		lbl.modulate = RemoteListener.COL_PAPER_DIM
+		lbl.uppercase = true
+		lbl.text = corpse_callsign.left(16) + " · OFF"
+		holder.add_child(lbl)
+	return holder
+
+
+func _drop_local_critical_items_on_leave() -> void:
+	if phase != Phase.PLAYING or NetRelay.room_code.is_empty() or player == null or player.is_dead:
+		return
+	var base_pos := _safe_drop_pos(player.global_position)
+	var drop_idx := 0
+	for i in range(ListenerPlayer.MAX_SLOTS):
+		var iid := player.inventory[i]
+		if iid.is_empty() or not (iid in UNIQUE_TOOLS) or _obsolete(iid):
+			continue
+		player.inventory[i] = ""
+		var ang := float(drop_idx) * (TAU / 4.0)
+		var dpos := base_pos + Vector3(cos(ang) * 0.36, 0.0, sin(ang) * 0.36)
+		var pid := "drop_%s_%s" % [SaveState.player_id, iid]
+		_carriers.erase(iid)
+		NetRelay.send_game_event("spawn_pickup", {"pid": pid, "iid": iid, "pos": [dpos.x, dpos.y, dpos.z]})
+		drop_idx += 1
+
+
 # ===========================================================================
 # 1. LIVE 3D MAIN MENU
 # ===========================================================================
 func enter_main_menu() -> void:
+	if phase == Phase.PLAYING and not NetRelay.room_code.is_empty():
+		_drop_local_critical_items_on_leave()
+		NetRelay.leave_room()
 	phase = Phase.MAIN_MENU
 	_jumpscare_active = false
 	if YandexSDK != null:
@@ -246,7 +333,9 @@ func _update_menu(delta: float) -> void:
 	else:
 		_menu_cam.fov = 42.0
 	var browser := hud._card_coop
-	_briefing.update_view(_menu_cam, delta, browser.is_visible_in_tree() and not NetRelay.room_code.is_empty(), browser._speaking_until, rm)
+	var in_room := browser.is_visible_in_tree() and not NetRelay.room_code.is_empty()
+	var in_gate := browser.is_visible_in_tree() and browser.is_identity_gate_visible()
+	_briefing.update_view(_menu_cam, delta, in_room, browser._speaking_until, rm, in_gate, browser.get_gate_preview_callsign())
 	var turn := _menu_pointer.x * 0.64 - 0.17
 	if _menu_stage == 0:
 		turn -= response * 0.32
@@ -441,6 +530,9 @@ func _retire_tools() -> void:
 	for pid in _world_pickups.keys():
 		if _obsolete(_world_pickups[pid].item_id):
 			_remove_world_pickup(pid)
+	for c_item in _carriers.keys():
+		if _obsolete(str(c_item)):
+			_carriers.erase(c_item)
 
 
 func _spawn_world_pickup(item_id: String, pos: Vector3, custom_id: String = "") -> String:
@@ -761,7 +853,7 @@ func _unlock_holding_cage(broadcast: bool) -> void:
 	player.is_caged = false
 	var cpos: Vector3 = _holding_cage["outside_pos"]
 	SynthAudio.play_3d("padlock_open", cpos + Vector3(0, 1.2, 0), -1.0)
-	SynthAudio.play_3d("door_creak", cpos + Vector3(0, 1.2, 0), -7.5, 0.9)
+	SynthAudio.play_3d("door_creak", cpos + Vector3(0, 1.2, 0), -14.5, 0.9)
 	if broadcast:
 		AcousticBus.emit_noise(cpos, 8.5, 0.42, "cage_latch")
 		NetRelay.send_game_event("cage_unlocked", {})
@@ -796,7 +888,7 @@ func _toggle_door(door_id: String, broadcast: bool) -> void:
 			var next_open := not bool(d["is_open"])
 			d["is_open"] = next_open
 			d["target_angle"] = -1.52 if next_open else 0.0
-			SynthAudio.play_3d("door_creak" if next_open else "door_close", d["world_pos"] + Vector3(0, 1.2, 0), -7.5)
+			SynthAudio.play_3d("door_creak" if next_open else "door_close", d["world_pos"] + Vector3(0, 1.2, 0), -14.5 if next_open else -11.0)
 			if broadcast:
 				AcousticBus.emit_noise(d["world_pos"], 6.0, 0.30, "door")
 				NetRelay.send_game_event("door_toggle", {"id": door_id, "open": next_open})
@@ -1322,7 +1414,7 @@ func _first_downed_ally_name() -> String:
 func _drop_all_carried_items_on_death() -> void:
 	if player == null:
 		return
-	var base_pos := player.global_position + Vector3(0, 0.08, 0)
+	var base_pos := _safe_drop_pos(player.global_position)
 	var drop_idx := 0
 	var dropped_any := false
 	for i in range(ListenerPlayer.MAX_SLOTS):
@@ -1336,6 +1428,7 @@ func _drop_all_carried_items_on_death() -> void:
 		var dpos := base_pos + off
 		var pid := "death_%s_%d_%d" % [SaveState.player_id, Time.get_ticks_msec(), _next_pickup_seq]
 		_next_pickup_seq += 1
+		_carriers.erase(iid)
 		_spawn_world_pickup(iid, dpos, pid)
 		NetRelay.send_game_event("spawn_pickup", {"pid": pid, "iid": iid, "pos": [dpos.x, dpos.y, dpos.z]})
 		drop_idx += 1
@@ -1349,7 +1442,10 @@ func _eliminate_local_player() -> void:
 		return
 	SynthAudio.update_chase_music(1.0, false, 999.0)
 	player.set_chase_tension(false, 999.0)
+	var death_pos := _safe_drop_pos(player.global_position)
+	var death_yaw := player.rotation.y
 	_drop_all_carried_items_on_death()
+	player.global_position = Vector3(death_pos.x, player.global_position.y, death_pos.z)
 	player.is_dead = true
 	player.is_downed = false
 	player.is_caged = false
@@ -1361,8 +1457,9 @@ func _eliminate_local_player() -> void:
 	player.velocity = Vector3.ZERO
 	player.col_shape.disabled = true
 	player.visible = false
+	_spawn_dead_corpse(SaveState.robot_skin, Vector3(death_pos.x, 0.0, death_pos.z), death_yaw, SaveState.callsign)
 	player.broadcast_network_state_now()
-	NetRelay.send_game_event("player_died", {"callsign": SaveState.callsign})
+	NetRelay.send_game_event("player_died", {"callsign": SaveState.callsign, "pos": [death_pos.x, 0.0, death_pos.z], "yaw": death_yaw})
 
 	if not NetRelay.room_code.is_empty() and _any_remote_teammate_living():
 		_enter_spectator_mode()
@@ -1769,16 +1866,41 @@ func _on_host_migrated(new_host_id: String, _new_host_name: String) -> void:
 
 func _on_peer_removed(peer_id: String) -> void:
 	_snapshot_sent.erase(peer_id)
+	var peer_rl: RemoteListener = remote_listeners.get(peer_id, null) as RemoteListener
+	var has_live_rl := peer_rl != null and is_instance_valid(peer_rl)
+	var drop_origin := Vector3.ZERO
+	var has_drop_origin := false
+	if has_live_rl:
+		var raw_peer_pos := peer_rl._target_pos if (peer_rl.global_position.is_zero_approx() and not peer_rl._target_pos.is_zero_approx()) else peer_rl.global_position
+		drop_origin = _safe_drop_pos(raw_peer_pos)
+		has_drop_origin = true
+	var carried_items: Array[String] = []
 	for item in _carriers.keys():
 		var entry: Dictionary = _carriers[item]
-		if entry.id == peer_id:
-			_carriers.erase(item)
-			var p: Array = entry.pos
-			_spawn_world_pickup(item, Vector3(p[0],p[1],p[2]),entry.pid)
-	if remote_listeners.has(peer_id):
-		var rl := remote_listeners[peer_id] as RemoteListener
-		if is_instance_valid(rl):
-			rl.queue_free()
+		if str(entry.get("id", "")) == peer_id:
+			carried_items.append(str(item))
+	carried_items.sort()
+	for idx in range(carried_items.size()):
+		var item := carried_items[idx]
+		var entry: Dictionary = _carriers[item]
+		_carriers.erase(item)
+		if phase != Phase.PLAYING or _obsolete(item):
+			continue
+		var pos := drop_origin
+		if not has_drop_origin:
+			var p: Array = entry.get("pos", [0.0, 0.08, 0.0])
+			pos = _safe_drop_pos(Vector3(float(p[0]), float(p[1]), float(p[2])))
+		if carried_items.size() > 1:
+			var ang := float(idx) * (TAU / float(carried_items.size()))
+			pos += Vector3(cos(ang) * 0.36, 0.0, sin(ang) * 0.36)
+		var drop_pid := "drop_%s_%s" % [peer_id, item]
+		_spawn_world_pickup(item, pos, drop_pid)
+	if has_live_rl:
+		if phase == Phase.PLAYING and peer_rl.is_dead:
+			_spawn_dead_corpse(peer_rl.robot_skin, Vector3(drop_origin.x, 0.0, drop_origin.z), peer_rl.rotation.y, peer_rl.callsign)
+		peer_rl.queue_free()
+		remote_listeners.erase(peer_id)
+	elif remote_listeners.has(peer_id):
 		remote_listeners.erase(peer_id)
 	if phase == Phase.PLAYING and player != null and player.is_dead and not _any_remote_teammate_living():
 		_trigger_game_over(false)
@@ -1819,7 +1941,7 @@ func _on_remote_event(_from_id: String, ev: String, data: Dictionary) -> void:
 			for d in _doors:
 				if d["id"] == did:
 					d["is_open"] = bool(data.get("open", true))
-					SynthAudio.play_3d("door_creak" if d["is_open"] else "door_close", d["world_pos"] + Vector3.UP * 1.2, -7.5)
+					SynthAudio.play_3d("door_creak" if d["is_open"] else "door_close", d["world_pos"] + Vector3.UP * 1.2, -14.5 if d["is_open"] else -11.0)
 					d["target_angle"] = -1.52 if bool(d["is_open"]) else 0.0
 		"vent_open":
 			_open_vent_hatch(str(data.get("id", "")), bool(data.get("silent", true)), false)
@@ -1897,13 +2019,34 @@ func _on_remote_event(_from_id: String, ev: String, data: Dictionary) -> void:
 				SynthAudio.play_2d("item_pickup", 0.0, 1.3)
 		"player_died":
 			if remote_listeners.has(_from_id):
-				(remote_listeners[_from_id] as RemoteListener).is_dead = true
-				(remote_listeners[_from_id] as RemoteListener).is_downed = false
+				var dead_rl := remote_listeners[_from_id] as RemoteListener
+				if typeof(data.get("pos")) == TYPE_ARRAY and (data["pos"] as Array).size() >= 3:
+					var dp: Array = data["pos"]
+					var dvec := Vector3(float(dp[0]), float(dp[1]), float(dp[2]))
+					dead_rl.global_position = dvec
+					dead_rl._target_pos = dvec
+				if data.has("yaw"):
+					dead_rl.rotation.y = float(data["yaw"])
+					dead_rl._target_yaw = float(data["yaw"])
+				dead_rl.is_dead = true
+				dead_rl.is_downed = false
+				dead_rl.is_hiding = false
+			for c_item in _carriers.keys():
+				if str((_carriers[c_item] as Dictionary).get("id", "")) == _from_id:
+					_carriers.erase(c_item)
 			var dead_name := str(data.get("callsign", ""))
 			if not dead_name.is_empty():
 				hud.show_toast(Loc.t("TOAST_ALLY_ELIMINATED") % dead_name)
 			if phase == Phase.PLAYING and player != null and player.is_dead and not _any_remote_teammate_living():
 				_trigger_game_over(false)
+		"chat":
+			var c_txt := str(data.get("text", "")).strip_edges().left(96)
+			if not c_txt.is_empty():
+				var c_name := str(data.get("callsign", ""))
+				if c_name.is_empty() and remote_listeners.has(_from_id):
+					c_name = (remote_listeners[_from_id] as RemoteListener).callsign
+				hud.add_chat_message(c_name, c_txt, false)
+				SynthAudio.play_2d("ui_click", -14.0, 1.25)
 		"game_over":
 			_trigger_game_over(false)
 		"victory":

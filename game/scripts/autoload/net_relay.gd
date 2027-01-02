@@ -161,7 +161,7 @@ func ensure_socket(url: String = "") -> void:
 		connection_status_changed.emit("connecting")
 
 
-func create_room(public_lobby: bool = true, biome: int = 1) -> void:
+func create_room(public_lobby: bool = true, biome: int = 1, preferred_code: String = "") -> void:
 	is_public_room = public_lobby
 	_pending_action = {
 		"t": "create_room",
@@ -170,6 +170,9 @@ func create_room(public_lobby: bool = true, biome: int = 1) -> void:
 		"public": public_lobby,
 		"biome": biome
 	}
+	var clean_code := preferred_code.strip_edges().to_upper()
+	if clean_code.length() == 4:
+		_pending_action["code"] = clean_code
 	ensure_socket()
 	_try_flush_pending()
 

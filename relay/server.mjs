@@ -140,7 +140,8 @@ export function handleClientPacket(connState, msg, sendFn) {
       if (connState.roomCode && rooms.has(connState.roomCode)) {
         removeMemberPermanently(rooms.get(connState.roomCode), playerId);
       }
-      const code = generateRoomCode();
+      const requested = String(msg.code || "").trim().toUpperCase();
+      const code = /^[A-Z0-9]{4}$/.test(requested) && !rooms.has(requested) ? requested : generateRoomCode();
       const callsign = String(msg.callsign || "LISTENER").slice(0, 16);
       const room = {
         code,

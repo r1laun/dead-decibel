@@ -12,9 +12,11 @@ const DIFF_NIGHTMARE := 2
 const MIC_AUTO := 0
 const MIC_PTT := 1
 const MIC_OFF := 2
-const MIC_SENSITIVITY_MIN := 0.25
-const MIC_SENSITIVITY_MAX := 3.0
+const MIC_SENSITIVITY_MIN := 0.0
+const MIC_SENSITIVITY_MAX := 2.0
+const MIC_SENSITIVITY_BASE_GAIN := 0.25
 const VOICE_VOLUME_MAX := 2.0
+const MIN_CALLSIGN_LENGTH := 3
 
 var player_id: String = ""
 var callsign: String = "SURVIVOR"
@@ -110,9 +112,17 @@ static func generate_funny_callsign() -> String:
 	return (adj + " " + noun).left(16)
 
 
+static func is_valid_callsign(raw: String) -> bool:
+	var clean := raw.strip_edges()
+	return clean.length() >= MIN_CALLSIGN_LENGTH and clean.to_upper() != "SURVIVOR"
+
+
+func get_effective_mic_gain() -> float:
+	return clampf(mic_sensitivity, MIC_SENSITIVITY_MIN, MIC_SENSITIVITY_MAX) * MIC_SENSITIVITY_BASE_GAIN
+
+
 func has_custom_callsign() -> bool:
-	var clean := callsign.strip_edges()
-	return callsign_set and not clean.is_empty() and clean.to_upper() != "SURVIVOR"
+	return callsign_set and is_valid_callsign(callsign)
 
 
 func _generate_id() -> String:
@@ -201,7 +211,11 @@ func load_profile() -> void:
 	look_sensitivity = clampf(float(d.get("look_sensitivity", 1.0)), 0.25, 3.0)
 	master_volume = clampf(float(d.get("master_volume", 0.88)), 0.05, 1.2)
 	mic_mode = clampi(int(d.get("mic_mode", MIC_OFF)), 0, 2)
-	mic_sensitivity = clampf(float(d.get("mic_sensitivity", 1.0)), MIC_SENSITIVITY_MIN, MIC_SENSITIVITY_MAX)
+	if bool(d.get("mic_scale_v2", false)):
+		mic_sensitivity = clampf(float(d.get("mic_sensitivity", 1.0)), MIC_SENSITIVITY_MIN, MIC_SENSITIVITY_MAX)
+	else:
+		# Recalibrate legacy profiles so default 100% equals the quieter 25% gain center.
+		mic_sensitivity = 1.0
 	voice_volume = clampf(float(d.get("voice_volume", 1.0)), 0.0, VOICE_VOLUME_MAX)
 	_peer_volumes = d["peer_volumes"] if d.get("peer_volumes") is Dictionary else {}
 	gyro_enabled = bool(d.get("gyro_enabled", false))
@@ -237,6 +251,7 @@ func save_profile() -> void:
 		"master_volume": master_volume,
 		"mic_mode": _profile_mic_mode if not _env_mic_mode.is_empty() else mic_mode,
 		"mic_sensitivity": mic_sensitivity,
+		"mic_scale_v2": true,
 		"voice_volume": voice_volume,
 		"peer_volumes": _peer_volumes,
 		"gyro_enabled": gyro_enabled,
