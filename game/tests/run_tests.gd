@@ -784,6 +784,9 @@ func _run_all_tests() -> void:
 	_assert(speaker_gate > tail_gate and tail_gate > .009 and is_equal_approx(AcousticBus._speaker_threshold(.0035,.5,.03),.0035),"Speaker guard covers delayed playback, bypasses headsets")
 	AcousticBus._has_headset = false
 	AcousticBus._speaker_peak = 0
+	_assert(not AcousticBus._allow_godot_input_for_os("Android") and AcousticBus._allow_godot_input_for_os("Windows") and AcousticBus._allow_godot_input_for_os("macOS"), "Android blocks buggy Godot OpenSL get_input_frames fallback while desktop keeps it")
+	var rescue_sh := load("res://assets/shaders/rescue_outline.gdshader") as Shader
+	_assert(rescue_sh != null and not rescue_sh.code.contains("for (") and not rescue_sh.code.contains("cos(") and not rescue_sh.code.contains("sin("), "Rescue outline shader uses unrolled mobile-safe taps without loops or trig")
 
 	# 1. Localization RU & EN
 	Loc.set_language("ru")

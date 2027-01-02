@@ -166,18 +166,22 @@ func sync_mic_mode() -> void:
 		return
 	_retry_timer = 0.0
 	_set_state(MicState.STARTING)
-	# On a stalled reader try the other backend once before retrying native.
-	if _android_plugin != null and _failures % 2 == 0 and _android_plugin.call("startVoice"):
-		_driver = InputDriver.ANDROID
-		_input_rate = int(_android_plugin.call("getVoiceSampleRate"))
-	else:
-		var err := AudioServer.set_input_device_active(true)
-		if err != OK and err != ERR_ALREADY_IN_USE:
-			AudioServer.set_input_device_active(false)
+	if OS.get_name() == "Android":
+		# Never fall back to Godot 4.7's AudioServer.get_input_frames() on Android:
+		# its OpenSL capture ring buffer can SIGTRAP (CRASH_BAD_INDEX) after restarts.
+		if _android_plugin != null and _android_plugin.call("startVoice"):
+			_driver = InputDriver.ANDROID
+			_input_rate = int(_android_plugin.call("getVoiceSampleRate"))
+		else:
 			_input_failed()
-			return
-		_driver = InputDriver.GODOT
-		_input_rate = int(AudioServer.get_input_mix_rate())
+		return
+	var err := AudioServer.set_input_device_active(true)
+	if err != OK and err != ERR_ALREADY_IN_USE:
+		AudioServer.set_input_device_active(false)
+		_input_failed()
+		return
+	_driver = InputDriver.GODOT
+	_input_rate = int(AudioServer.get_input_mix_rate())
 
 
 func _input_failed() -> void:
@@ -252,6 +256,10 @@ func _process(delta: float) -> void:
 	_consume_samples(samples, _input_rate)
 
 
+static func _allow_godot_input_for_os(os_name: String) -> bool:
+	return os_name != "Android"
+
+
 func _read_samples() -> PackedFloat32Array:
 	var samples := PackedFloat32Array()
 	if _driver == InputDriver.ANDROID:
@@ -262,9 +270,12 @@ func _read_samples() -> PackedFloat32Array:
 			for i in samples.size():
 				samples[i] = float(pcm.decode_s16(i * 2)) / 32768.0
 	else:
-		# Read the full interval, including at 44.1/48 kHz and low render FPS.
-		var count := AudioServer.get_input_frames_available()
-		if count > 0:
+		if not _allow_godot_input_for_os(OS.get_name()):
+			return samples
+		# Read the full interval, clamped to the input buffer capacity to avoid CRASH_BAD_INDEX.
+		var buf_len := AudioServer.get_input_buffer_length_frames()
+		var count := mini(AudioServer.get_input_frames_available(), buf_len)
+		if buf_len > 0 and count > 0:
 			var frames := AudioServer.get_input_frames(count)
 			samples.resize(frames.size())
 			for i in frames.size():
@@ -289,12 +300,11 @@ func _consume_samples(samples: PackedFloat32Array, rate: int) -> void:
 	else:
 		_silent_time += dt
 		# Some Android devices initialize successfully but return only zeros.
-		# Try the engine input once at startup, never on a pause between words.
+		# Restart the native AudioRecord session once at startup, never on a pause between words.
 		if _silent_time > 2.0 and mic_state == MicState.STARTING and _driver == InputDriver.ANDROID and not _tried_silent_fallback:
 			_tried_silent_fallback = true
 			_stop_mic_stream()
-			_failures = 1
-			_retry_timer = 0.2
+			_retry_timer = 0.25
 			_set_state(MicState.STARTING)
 			return
 		if _silent_time > (6.0 if mic_available else 2.0):

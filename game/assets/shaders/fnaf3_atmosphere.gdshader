@@ -16,12 +16,6 @@ uniform float reduce_motion : hint_range(0.0, 1.0) = 0.0;
 
 uniform float visor_damage : hint_range(0.0, 1.0) = 0.0;
 
-float signal_hash(vec2 p) {
-	vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
-	q += dot(q, q.yzx + 33.33);
-	return fract((q.x + q.y) * q.z);
-}
-
 // A leaking perimeter seal and two permanent, forked fractures in the visor.
 float fissure(vec2 p, vec2 a, vec2 b) {
 	vec2 d = b - a;
